@@ -1,0 +1,1415 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><title>Patient Monitor Simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: full-bleed bedside monitor (waves left, numerics right, student controls along the bottom) + phone remote as stacked panels with a sticky live mirror. Single dark look by choice: it is a patient monitor. */
+:root{
+  --bg:#04070a; --panel:#0c1317; --panel2:#121d23; --line:#1d2b33; --fg:#e7eef2; --mut:#86a0ac;
+  --ecg:#3cf27c; --spo2:#33e3ff; --nibp:#f3f6f8; --co2:#ffe04a; --temp:#c7b2ff;
+  --red:#ff3d3d; --yel:#ffd21f; --tech:#5fc8ff; --acc:#2fe0c4; --shock:#ff8a1f;
+  --fui:"IBM Plex Sans Thai","Noto Sans Thai","Leelawadee UI",Tahoma,system-ui,sans-serif;
+  --fnum:"Barlow Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--fui);font-size:15px;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.num{font-family:var(--fnum);font-variant-numeric:tabular-nums}
+
+/* ---------- Home ---------- */
+#home{min-height:100%;display:flex;align-items:center;justify-content:center;padding-block:32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));box-sizing:border-box}
+.home-wrap{width:100%;max-width:880px;display:grid;gap:24px}
+.brand{display:flex;align-items:center;gap:14px}
+.brand svg{flex:none}
+.brand h1{font-family:var(--fnum);font-weight:700;font-size:clamp(28px,5vw,44px);letter-spacing:.5px;margin:0;line-height:1}
+.brand p{margin:4px 0 0;color:var(--mut)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.choice{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:12px;align-content:start}
+.choice h2{margin:0;font-size:20px}
+.choice p{margin:0;color:var(--mut);line-height:1.5}
+.btn{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:10px 16px;font-weight:600}
+.btn.pri{background:var(--acc);color:#012019;border-color:transparent}
+.btn.big{padding:14px 18px;font-size:17px}
+.codein{display:flex;gap:8px}
+.codein input{flex:1;min-width:0;background:#000;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:var(--fnum);font-size:28px;letter-spacing:6px;text-align:center}
+.steps{color:var(--mut);line-height:1.7;margin:0;padding-left:20px}
+.foot{color:var(--mut);font-size:13px;line-height:1.6}
+
+/* ---------- Monitor ---------- */
+#monitor{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#000;user-select:none}
+.mtop{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid #182229;min-height:40px}
+.mtop .pt{font-family:var(--fnum);font-weight:600;font-size:18px;color:var(--mut);white-space:nowrap}
+.alarmbar{flex:1;min-width:0;display:flex;gap:6px;overflow:hidden}
+.al{font-family:var(--fnum);font-weight:700;font-size:18px;padding:2px 10px;border-radius:4px;white-space:nowrap;letter-spacing:.4px}
+.al.red{background:var(--red);color:#fff;animation:blink 1s steps(2) infinite}
+.al.yel{background:var(--yel);color:#1b1500}
+.al.tech{background:#0d3550;color:var(--tech);border:1px solid #1d5d86}
+@keyframes blink{50%{background:#7a0d0d}}
+.mtop .clock{font-family:var(--fnum);font-size:20px;font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#0d1a20;border:1px solid #1d2f38;border-radius:999px;padding:3px 10px;font-size:13px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#555}
+.dot.on{background:var(--ecg);box-shadow:0 0 8px var(--ecg)}
+.ibtn{background:#0d1a20;border:1px solid #1d2f38;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.mmain{display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,27vw,430px);min-height:0}
+.waves{display:grid;grid-template-rows:1.3fr 1fr 1fr;min-height:0;position:relative;border-right:1px solid #182229}
+.wave{position:relative;min-height:0;border-bottom:1px solid #10181d}
+.wave canvas{position:absolute;inset:0;width:100%;height:100%}
+.wlab{position:absolute;left:8px;top:4px;font-family:var(--fnum);font-weight:600;font-size:16px;z-index:2;pointer-events:none}
+.wlab.ecg{color:var(--ecg)} .wlab.sp{color:var(--spo2)} .wlab.co{color:var(--co2)}
+.woff{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--fnum);font-weight:700;font-size:22px;letter-spacing:1px;color:var(--tech);z-index:2;pointer-events:none}
+.scale{position:absolute;right:8px;top:4px;font-family:var(--fnum);color:#5f7a86;font-size:13px;z-index:2}
+.twelve{position:absolute;inset:0;display:grid;grid-template-rows:repeat(3,1fr) 1.1fr;grid-template-columns:repeat(4,1fr);background:#000}
+.twelve .cell{position:relative;border:1px solid #0e2a1a;background-image:linear-gradient(#0b2214 1px,transparent 1px),linear-gradient(90deg,#0b2214 1px,transparent 1px);background-size:20px 20px}
+.twelve .cell.long{grid-column:1/-1}
+.twelve .cell span{position:absolute;left:6px;top:3px;font-family:var(--fnum);font-weight:700;color:var(--ecg);font-size:15px;z-index:2}
+.twelve .cell.sel{outline:2px solid var(--acc);outline-offset:-2px}
+.twelve canvas{position:absolute;inset:0;width:100%;height:100%}
+.nums{display:grid;grid-template-rows:1.25fr 1fr 1fr 1fr .7fr;min-height:0}
+.nb{position:relative;padding:6px 12px;border-bottom:1px solid #10181d;display:grid;grid-template-rows:auto 1fr auto;min-height:0;overflow:hidden}
+.nl{display:flex;align-items:baseline;gap:8px;font-family:var(--fnum);font-weight:600;font-size:17px}
+.nl small{font-size:13px;opacity:.75}
+.nl i{margin-left:auto;font-style:normal;font-size:12px;opacity:.6}
+.nv{font-family:var(--fnum);font-weight:600;line-height:.9;display:flex;align-items:center;justify-content:flex-end;font-variant-numeric:tabular-nums;font-size:clamp(40px,10.5vh,150px);min-height:0}
+.nv.md{font-size:clamp(32px,7.5vh,104px)}
+.nv.sm{font-size:clamp(26px,5.6vh,76px)}
+.ns{font-family:var(--fnum);font-size:15px;opacity:.85;display:flex;gap:10px;justify-content:space-between}
+.nb.hr{color:var(--ecg)} .nb.sp{color:var(--spo2)} .nb.bp{color:var(--nibp)} .nb.co{color:var(--co2)} .nb.te{color:var(--temp)}
+.nb.a-red{animation:nbred 1s steps(2) infinite} .nb.a-yel{background:#3a3000}
+@keyframes nbred{0%{background:#5a0a0a}50%{background:#000}}
+.bpv{flex-direction:column;align-items:flex-end;justify-content:center}
+.bpv em{font-style:normal;font-size:.45em;opacity:.8}
+.co2row{display:grid;grid-template-columns:1fr auto;align-items:end;gap:10px;min-height:0}
+.co2row .rr{font-family:var(--fnum);font-size:clamp(22px,4.5vh,58px);color:var(--co2);opacity:.9;text-align:right}
+.co2row .rr small{display:block;font-size:13px;opacity:.75}
+.heart{display:inline-block;width:12px;height:12px;color:var(--ecg);opacity:.2;transition:opacity .08s}
+.heart.on{opacity:1}
+.mbot{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;border-top:1px solid #182229;background:#070c0f;align-items:center}
+.mb{background:#101c22;border:1px solid #213440;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.mb.on{background:#0f3a35;border-color:var(--acc)}
+.mb.def{border-color:#6a3a10;color:#ffc58a}
+.mb.pac{border-color:#2b5a2e;color:#a9f5b3}
+.mb select{background:transparent;border:0;font-weight:600;padding:0}
+.mb select option{background:#101c22}
+.sp1{flex:1}
+.panel{position:absolute;bottom:10px;z-index:5;width:min(330px,calc(100% - 20px));background:rgba(9,16,20,.96);border:1px solid #2a3d48;border-radius:12px;padding:12px;display:grid;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+#defibP{right:10px;border-color:#7a4614}
+#pacerP{left:10px;border-color:#2f6b37}
+.panel h3{margin:0;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.panel h3 button{background:none;border:0;font-size:20px;line-height:1;padding:0 4px}
+.prow{display:flex;align-items:center;gap:8px}
+.prow .lbl{flex:1;color:var(--mut);font-size:13px}
+.pv{font-family:var(--fnum);font-weight:700;font-size:34px;min-width:84px;text-align:center}
+.sq{width:42px;height:42px;border-radius:9px;background:#14242b;border:1px solid #2a3d48;font-size:22px;font-weight:700}
+.dbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dbtn{padding:12px;border-radius:10px;border:1px solid #2a3d48;background:#14242b;font-weight:700;font-size:15px}
+.dbtn.charge{background:#5c3a00;border-color:#c07a10;color:#ffd08a}
+.dbtn.shock{background:#5a0f0f;border-color:#ff4a3a;color:#fff}
+.dbtn.shock.ready{background:var(--red);animation:shk .6s infinite alternate}
+@keyframes shk{to{background:#ff8a1f}}
+.dbtn:disabled{opacity:.4;cursor:not-allowed}
+.dstat{font-family:var(--fnum);font-size:18px;text-align:center;padding:6px;border-radius:8px;background:#000;border:1px solid #22313a}
+.seg{display:flex;border:1px solid #2a3d48;border-radius:9px;overflow:hidden}
+.seg button{flex:1;background:#101c22;border:0;padding:8px 6px;font-weight:600;font-size:13px}
+.seg button.on{background:var(--acc);color:#012019}
+.flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:50;transition:opacity .25s}
+.ov{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+.ovc{background:#0b1418;border:1px solid #23363f;border-radius:16px;padding:22px;max-width:min(760px,100%);max-height:100%;overflow:auto;display:grid;gap:14px;box-sizing:border-box}
+.start{display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
+@media (max-width:640px){.start{grid-template-columns:1fr;justify-items:center;text-align:center}}
+.qrbox{background:#fff;border-radius:12px;padding:10px;width:220px;height:220px;display:flex;align-items:center;justify-content:center}
+.qrbox canvas{width:200px;height:200px;image-rendering:pixelated}
+.bigcode{font-family:var(--fnum);font-weight:700;font-size:54px;letter-spacing:8px;color:var(--acc);line-height:1}
+.printimg{overflow:auto;max-width:100%;border-radius:6px;background:#fff}
+.printimg img{display:block;max-width:none;width:1100px}
+.toast{position:fixed;left:50%;top:56px;transform:translateX(-50%);background:#132028;border:1px solid #2a3d48;padding:8px 14px;border-radius:10px;z-index:60;font-size:14px;max-width:90vw}
+@media (max-width:760px){
+  .mmain{grid-template-columns:1fr;grid-template-rows:minmax(0,1.5fr) auto}
+  .waves{border-right:0}
+  .nums{grid-template-rows:none;grid-template-columns:repeat(3,1fr)}
+  .nb{border-right:1px solid #10181d}
+  .nv,.nv.md{font-size:38px}.nv.sm{font-size:30px}
+  .mtop .pt{display:none}
+}
+
+/* ---------- Remote ---------- */
+#remote{min-height:100%;background:var(--bg)}
+.rwrap{max-width:620px;margin:0 auto;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
+.rhead{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-top:8px;padding-bottom:8px;display:grid;gap:8px}
+body.remote::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.rbar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+.rbar b{color:var(--fg);font-family:var(--fnum);font-size:17px;letter-spacing:2px}
+.mirror{background:#000;border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:grid;gap:6px}
+.mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 10px}
+.mv{display:flex;flex-direction:column;min-width:0}
+.mv small{font-size:11px;color:var(--mut);font-family:var(--fnum);letter-spacing:.3px}
+.mv b{font-family:var(--fnum);font-size:26px;line-height:1;font-weight:600;white-space:nowrap}
+.mv b em{font-style:normal;font-size:14px;opacity:.75;margin-left:4px}
+.mv.hr b{color:var(--ecg)}.mv.sp b{color:var(--spo2)}.mv.bp b{color:var(--nibp)}.mv.co b{color:var(--co2)}.mv.rr b{color:var(--co2)}.mv.te b{color:var(--temp)}
+.mline{font-size:13px;display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--mut)}
+.mline span b{color:var(--fg);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.c{font-size:12px;padding:2px 8px;border-radius:999px;background:#13232b;border:1px solid #22363f}
+.c.red{background:var(--red);color:#fff;border-color:transparent}.c.yel{background:var(--yel);color:#1b1500;border-color:transparent}.c.tech{color:var(--tech)}
+.c.on{background:#0f3a35;border-color:var(--acc);color:#bff8ee}
+.stu{background:#3a2200;border:1px solid #c07a10;color:#ffd08a;border-radius:10px;padding:8px 10px;font-size:14px}
+.sendbar{display:grid;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:10px}
+.sendbar .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sendbar .row>span{font-size:13px;color:var(--mut);min-width:64px}
+.pill{border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
+.pill.on{background:var(--acc);color:#012019;border-color:transparent}
+.sec{margin-top:14px;display:grid;gap:10px}
+.sec h3{margin:6px 0 0;font-size:14px;color:var(--mut);font-weight:600;letter-spacing:.3px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;display:grid;gap:4px;min-width:0}
+.card b{font-size:15px}
+.card small{color:var(--mut);font-size:12px;line-height:1.45}
+.card.on{border-color:var(--acc);background:#0c2622}
+.card.stg{border-style:dashed;border-color:var(--yel)}
+.vrow{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center}
+.vrow .vl{font-weight:600;min-width:72px}
+.vrow .vl small{display:block;color:var(--mut);font-weight:400;font-size:11px}
+.vrow .vv{font-family:var(--fnum);font-size:30px;font-weight:600;text-align:center}
+.vrow .vv.stg{color:var(--yel)}
+.vrow .pm{display:flex;gap:6px}
+.vrow .pm button{width:44px;height:40px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-size:20px;font-weight:700}
+.vrow input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc)}
+.rb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.rb button{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:left;font-size:14px;font-weight:600;min-width:0}
+.rb button small{display:block;color:var(--mut);font-weight:400;font-size:11px;margin-top:2px}
+.rb button.on{border-color:var(--acc);background:#0c2622}
+.rb button.stg{border-style:dashed;border-color:var(--yel)}
+.tg{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.tg b{font-size:15px}.tg small{display:block;color:var(--mut);font-size:12px}
+.sw{width:54px;height:30px;border-radius:999px;background:#2a3a42;border:0;position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#cfd8dc;transition:left .15s}
+.sw.on{background:var(--acc)}.sw.on::after{left:27px;background:#fff}
+.sw.warn.on{background:var(--red)}
+.log{display:grid;gap:6px}
+.le{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px;line-height:1.45;display:grid;grid-template-columns:auto 1fr;gap:8px}
+.le time{font-family:var(--fnum);color:var(--mut);font-size:14px;white-space:nowrap}
+.le.student{border-color:#6a4410}.le.student .who{color:#ffc58a}
+.le.instructor .who{color:var(--acc)}
+.le .who{font-size:12px;font-weight:600;margin-right:4px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:8;background:#081014;border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.nav div{display:grid;grid-template-columns:repeat(6,1fr);width:100%;max-width:620px}
+.nav button{background:none;border:0;padding:8px 2px 10px;font-size:11px;color:var(--mut);display:grid;justify-items:center;gap:2px;position:relative}
+.nav button i{font-style:normal;font-size:19px;line-height:1.2}
+.nav button.on{color:var(--acc)}
+.nav .badge{position:absolute;top:4px;right:calc(50% - 22px);background:var(--red);color:#fff;border-radius:999px;font-size:10px;padding:0 5px;font-weight:700}
+.stagebar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom,0px));z-index:7;display:flex;justify-content:center;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+.stagebar div{width:100%;max-width:620px;background:#2a2300;border:1px solid var(--yel);border-radius:12px;padding:8px 10px;display:flex;gap:8px;align-items:center;box-sizing:border-box}
+.stagebar p{flex:1;margin:0;font-size:13px;color:#ffe98a;min-width:0}
+.muted{color:var(--mut);font-size:13px;line-height:1.5}
+.connect{display:grid;gap:14px;padding-top:40px}
+@media (prefers-reduced-motion:reduce){.al.red,.nb.a-red,.dbtn.shock.ready{animation:none}}
+</style>
+
+<div id="home" hidden>
+  <div class="home-wrap">
+    <div class="brand">
+      <svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><rect x="1" y="1" width="52" height="52" rx="12" fill="#0c1317" stroke="#1d2b33"/><path d="M6 30h10l4-9 5 19 5-26 4 16h14" fill="none" stroke="#3cf27c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <div><h1>Patient Monitor Simulator</h1><p>ระบบจำลองเครื่อง Monitor สำหรับฝึกสอนและ Simulation</p></div>
+    </div>
+    <div class="choices">
+      <div class="choice">
+        <h2>💻 จอ Monitor</h2>
+        <p>เปิดบนคอมพิวเตอร์หรือทีวี แล้วให้ผู้สอนสแกน QR code ด้วยมือถือ</p>
+        <button class="btn pri big" id="goMonitor">เปิดจอ Monitor</button>
+      </div>
+      <div class="choice">
+        <h2>📱 รีโมตผู้สอน</h2>
+        <p>สแกน QR บนจอ Monitor หรือกรอกรหัสห้อง 6 หลัก</p>
+        <form class="codein" id="codeForm"><input id="codeInput" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="000000" aria-label="รหัสห้อง 6 หลัก"><button class="btn pri" type="submit">เชื่อมต่อ</button></form>
+      </div>
+    </div>
+    <ol class="steps">
+      <li>เปิดหน้า Monitor บนคอมพิวเตอร์หรือทีวี</li>
+      <li>ใช้มือถือสแกน QR code บนจอ (หรือกรอกรหัสห้อง 6 หลัก)</li>
+      <li>กด “เริ่มแสดงผล” แล้วเริ่ม Simulation ได้เลย</li>
+    </ol>
+    <p class="foot">ใช้สำหรับการเรียนการสอนเท่านั้น ไม่ใช่อุปกรณ์ทางการแพทย์ รูปคลื่นสร้างจากแบบจำลองเพื่อการฝึก</p>
+  </div>
+</div>
+
+<div id="monitor" hidden>
+  <div class="mtop">
+    <span class="pt">ADULT · BED 01</span>
+    <div class="alarmbar" id="alarmBar"></div>
+    <span class="chip num" id="elapsed" title="เวลาตั้งแต่เริ่ม">⏱ 00:00</span>
+    <button class="chip" id="roomChip" title="แสดง QR / รหัสห้อง"><span class="dot" id="rdot"></span><span>ห้อง <b class="num" id="roomCode">------</b></span></button>
+    <button class="ibtn" id="sndBtn" title="เสียงบี๊บชีพจร">🔊</button>
+    <button class="ibtn" id="fsBtn" title="เต็มจอ">⛶</button>
+    <span class="clock" id="clock">--:--:--</span>
+  </div>
+  <div class="mmain">
+    <div class="waves" id="waves">
+      <div class="wave"><span class="wlab ecg" id="ecgLab">II</span><span class="scale">x1 · 25 mm/s</span><canvas id="cEcg"></canvas><div class="woff" id="ecgOff" hidden>ECG LEADS OFF</div></div>
+      <div class="wave"><span class="wlab sp">Pleth</span><canvas id="cPl"></canvas><div class="woff" id="plOff" hidden>SpO₂ PROBE OFF</div></div>
+      <div class="wave"><span class="wlab co">CO₂</span><span class="scale" id="coScale">0–50 mmHg</span><canvas id="cCo"></canvas><div class="woff" id="coOff" hidden>CO₂ LINE OFF</div></div>
+      <div class="twelve" id="twelve" hidden></div>
+      <div class="panel" id="pacerP" hidden>
+        <h3><span>♥ Transcutaneous Pacing</span><button data-close="pacerP" aria-label="ปิด">×</button></h3>
+        <div class="seg"><button id="pcOff" class="on">OFF</button><button id="pcOn">PACER ON</button></div>
+        <div class="seg"><button id="pmDemand" class="on">Demand</button><button id="pmFixed">Fixed</button></div>
+        <div class="prow"><span class="lbl">Rate (ppm)</span><button class="sq" data-pace="rate" data-d="-5">−</button><span class="pv" id="pRate">70</span><button class="sq" data-pace="rate" data-d="5">+</button></div>
+        <div class="prow"><span class="lbl">Output (mA)</span><button class="sq" data-pace="ma" data-d="-5">−</button><span class="pv" id="pMa">0</span><button class="sq" data-pace="ma" data-d="5">+</button></div>
+        <div class="dstat" id="pStat">Pacer OFF</div>
+      </div>
+      <div class="panel" id="defibP" hidden>
+        <h3><span>⚡ Defibrillator</span><button data-close="defibP" aria-label="ปิด">×</button></h3>
+        <div class="prow"><span class="lbl">Energy</span><button class="sq" id="eDn">−</button><span class="pv" id="eVal">200 J</span><button class="sq" id="eUp">+</button></div>
+        <div class="seg"><button id="syncOff" class="on">ASYNC</button><button id="syncOn">SYNC</button></div>
+        <div class="dbtns"><button class="dbtn charge" id="chargeBtn">① CHARGE</button><button class="dbtn shock" id="shockBtn" disabled>② SHOCK</button></div>
+        <button class="dbtn" id="disarmBtn" disabled>DISARM</button>
+        <div class="dstat" id="dStat">พร้อม · เลือกพลังงาน แล้วกด Charge</div>
+      </div>
+    </div>
+    <div class="nums">
+      <div class="nb hr" id="nbHR"><div class="nl"><span>HR</span><small>bpm</small><svg class="heart" id="heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z"/></svg><i>50–120</i></div><div class="nv" id="vHR">--</div><div class="ns"><span id="sHR">ECG</span><span id="sPace"></span></div></div>
+      <div class="nb sp" id="nbSP"><div class="nl"><span>SpO₂</span><small>%</small><i>90–100</i></div><div class="nv md" id="vSP">--</div><div class="ns"><span>PR <b id="vPR">--</b></span><span id="spPerf"></span></div></div>
+      <div class="nb bp" id="nbBP"><div class="nl"><span>NIBP</span><small>mmHg</small><i id="bpTime"></i></div><div class="nv md bpv"><span id="vBP">---/---</span><em id="vMAP"></em></div><div class="ns"><span id="sBP">Manual</span><span id="bpCuff"></span></div></div>
+      <div class="nb co" id="nbCO"><div class="nl"><span>EtCO₂</span><small>mmHg</small><i>25–50</i></div><div class="co2row"><div class="nv md" id="vCO">--</div><div class="rr"><small>awRR</small><span id="vRR">--</span></div></div><div class="ns"><span></span></div></div>
+      <div class="nb te" id="nbTE"><div class="nl"><span>Temp</span><small>°C</small></div><div class="nv sm" id="vTE">--</div><div class="ns"></div></div>
+    </div>
+  </div>
+  <div class="mbot">
+    <button class="mb def" id="bDefib">⚡ Defib</button>
+    <button class="mb pac" id="bPacer">♥ Pacer</button>
+    <button class="mb" id="bNibp">NIBP ▶</button>
+    <label class="mb">Auto <select id="autoNibp" aria-label="Auto NIBP"><option value="0">ปิด</option><option value="1">1 นาที</option><option value="2.5">2.5 นาที</option><option value="3">3 นาที</option><option value="5">5 นาที</option><option value="10">10 นาที</option><option value="15">15 นาที</option></select></label>
+    <label class="mb">Lead <select id="leadSel" aria-label="เลือก Lead"></select></label>
+    <button class="mb" id="b12">12-Lead</button>
+    <button class="mb" id="bSilence">🔕 Alarm</button>
+    <span class="sp1"></span>
+    <button class="mb" id="bPrint">🖨 Print strip</button>
+    <button class="mb" id="bPrint12">🖨 12-Lead</button>
+  </div>
+</div>
+
+<div id="remote" hidden>
+  <div class="rwrap" id="rwrap"></div>
+</div>
+<div class="flash" id="flash"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+(function(){
+'use strict';
+/* =====================================================================
+   Patient Monitor Simulator
+   One file, three views: home, monitor (computer/TV), remote (phone).
+   Sync: claude.ai artifact "room" capability when hosted as an artifact,
+   otherwise PeerJS (WebRTC) + BroadcastChannel when hosted as a plain page.
+   ===================================================================== */
+const ARTIFACT_URL = 'https://claude.ai/artifact/5hMrtdivKUsTgY9oNyMxWE';            // set after first publish (for the QR code)
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+const hms = d => pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+const mmss = ms => { ms = Math.max(0, ms); const s = Math.floor(ms/1000); return pad(Math.floor(s/60))+':'+pad(s%60); };
+const G = (x, mu, sd) => { const z = (x-mu)/sd; return z*z > 40 ? 0 : Math.exp(-0.5*z*z); };
+const sig = x => 1/(1+Math.exp(-x));
+function hash(n){ n = n|0; n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); n = n ^ (n >>> 15); return ((n >>> 0) / 4294967295) * 2 - 1; }
+function vnoise(t, seed){ const i = Math.floor(t), f = t - i, a = hash(i*7919 + seed*104729), b = hash((i+1)*7919 + seed*104729); const u = f*f*(3-2*f); return a + (b-a)*u; }
+function toast(msg, ms=2600){ const d = document.createElement('div'); d.className='toast'; d.textContent=msg; document.body.appendChild(d); setTimeout(()=>d.remove(), ms); }
+
+/* ---------------------------------------------------------------- data */
+const LEADS = ['I','II','III','aVR','aVL','aVF','V1','V2','V3','V4','V5','V6'];
+const LI = Object.fromEntries(LEADS.map((l,i)=>[l,i]));
+
+const RHYTHMS = [
+ {id:'nsr',  grp:'Sinus / Supraventricular', name:'Sinus rhythm', th:'ไซนัสปกติ', hr:[60,100], def:75},
+ {id:'sb',   grp:'Sinus / Supraventricular', name:'Sinus bradycardia', th:'ไซนัสช้า', hr:[20,59], def:46},
+ {id:'st',   grp:'Sinus / Supraventricular', name:'Sinus tachycardia', th:'ไซนัสเร็ว', hr:[101,200], def:122},
+ {id:'pac',  grp:'Sinus / Supraventricular', name:'Sinus + PACs', th:'มี PAC เป็นระยะ', hr:[50,120], def:80},
+ {id:'af',   grp:'Sinus / Supraventricular', name:'Atrial fibrillation', th:'AF ไม่สม่ำเสมอ', hr:[40,200], def:112},
+ {id:'afl2', grp:'Sinus / Supraventricular', name:'Atrial flutter 2:1', th:'Flutter 2:1', hr:[110,175], def:150},
+ {id:'afl4', grp:'Sinus / Supraventricular', name:'Atrial flutter 4:1', th:'Flutter 4:1', hr:[55,90], def:75},
+ {id:'svt',  grp:'Sinus / Supraventricular', name:'SVT', th:'Narrow complex tachy', hr:[150,260], def:186},
+ {id:'mat',  grp:'Sinus / Supraventricular', name:'MAT', th:'Multifocal atrial tachy', hr:[100,160], def:118},
+ {id:'pvc',  grp:'Ectopy', name:'Unifocal PVCs', th:'PVC รูปเดียว เป็นระยะ', hr:[50,130], def:80},
+ {id:'pvcm', grp:'Ectopy', name:'Multifocal PVCs', th:'PVC หลายรูป', hr:[50,130], def:86},
+ {id:'big',  grp:'Ectopy', name:'Ventricular bigeminy', th:'N-V-N-V', hr:[50,120], def:76},
+ {id:'tri',  grp:'Ectopy', name:'Ventricular trigeminy', th:'N-N-V', hr:[50,120], def:76},
+ {id:'avb1', grp:'AV block', name:'1° AV block', th:'PR > 200 ms', hr:[45,110], def:68},
+ {id:'wen',  grp:'AV block', name:'2° Mobitz I (Wenckebach)', th:'PR ยาวขึ้นจน drop', hr:[40,90], def:62},
+ {id:'mob2', grp:'AV block', name:'2° Mobitz II', th:'PR คงที่ แล้ว drop', hr:[30,80], def:48},
+ {id:'avb21',grp:'AV block', name:'2:1 AV block', th:'P 2 : QRS 1', hr:[30,60], def:42},
+ {id:'chb',  grp:'AV block', name:'3° Complete heart block', th:'P กับ QRS ไม่สัมพันธ์', hr:[20,50], def:34},
+ {id:'junc', grp:'Escape / Paced', name:'Junctional rhythm', th:'QRS แคบ ไม่มี P นำ', hr:[35,70], def:50},
+ {id:'aivr', grp:'Escape / Paced', name:'AIVR', th:'Wide 40–110/min', hr:[40,110], def:72},
+ {id:'paced',grp:'Escape / Paced', name:'Paced rhythm (VVI)', th:'Spike + wide QRS', hr:[50,100], def:70},
+ {id:'vt',   grp:'VT / Arrest', name:'Ventricular tachycardia', th:'Monomorphic VT', hr:[120,250], def:180},
+ {id:'vf',   grp:'VT / Arrest', name:'VF (coarse)', th:'Coarse VF', pulse:false, chaos:true},
+ {id:'vff',  grp:'VT / Arrest', name:'VF (fine)', th:'Fine VF', pulse:false, chaos:true},
+ {id:'tdp',  grp:'VT / Arrest', name:'Torsades de pointes', th:'Polymorphic VT', pulse:false, chaos:true},
+ {id:'pea',  grp:'VT / Arrest', name:'PEA', th:'มีคลื่น แต่ไม่มีชีพจร', hr:[20,120], def:48, pulse:false},
+ {id:'agon', grp:'VT / Arrest', name:'Agonal rhythm', th:'Wide ช้ามาก', hr:[8,30], def:18, pulse:false},
+ {id:'asys', grp:'VT / Arrest', name:'Asystole', th:'เส้นตรง', pulse:false, flat:true},
+];
+const RH = Object.fromEntries(RHYTHMS.map(r=>[r.id,r]));
+
+// Per-lead normal complex amplitudes (mV). Missing fields are 0.
+const BASE = {
+ I:  {P:.10,Q:.04,R:.65,S:.10,T:.22},
+ II: {P:.15,Q:.05,R:1.05,S:.15,T:.32},
+ III:{P:.06,Q:.03,R:.45,S:.12,T:.12},
+ aVR:{P:-.12,R:.08,S:.80,T:-.26},
+ aVL:{P:.03,Q:.03,R:.30,S:.25,T:.06},
+ aVF:{P:.10,Q:.04,R:.75,S:.12,T:.22},
+ V1: {P:.07,P2:-.05,R:.18,S:.95,T:-.04,ST:.02},
+ V2: {P:.08,R:.35,S:1.30,T:.45,ST:.06},
+ V3: {P:.08,R:.75,S:.85,T:.50,ST:.05},
+ V4: {P:.09,Q:.02,R:1.25,S:.45,T:.45,ST:.02},
+ V5: {P:.09,Q:.05,R:1.30,S:.22,T:.38},
+ V6: {P:.09,Q:.05,R:1.05,S:.10,T:.30},
+};
+const G0 = {pr:160, qrs:90, qtc:410, tw:1, volt:1, alt:0, pAmp:1, tSym:false, tremor:0};
+const set = (L, list, f) => { if (list.includes(L)) f(); };
+const INF=['II','III','aVF'], LAT=['I','aVL','V5','V6'], ANT=['V1','V2','V3','V4'], LIMB=['I','II','III','aVR','aVL','aVF'], PREC=['V1','V2','V3','V4','V5','V6'];
+
+const MORPHS = [
+ {id:'normal', grp:'ปกติ', name:'Normal', th:'ECG ปกติ'},
+ {id:'stemi_inf', grp:'ACS', name:'Inferior STEMI', th:'ST↑ II, III, aVF · reciprocal ST↓ I, aVL', mod(L,p){
+   set(L,INF,()=>{p.ST=L==='III'?.36:.30; p.T=.55; p.Q=.12;}); set(L,['I','aVL'],()=>{p.ST=-.16; p.T=-.08;}); if(L==='V2'){p.ST=-.06;} }},
+ {id:'stemi_ant', grp:'ACS', name:'Anterior STEMI', th:'ST↑ V1–V4 · reciprocal III, aVF', mod(L,p){
+   const st={V1:.22,V2:.38,V3:.42,V4:.30}[L]; if(st){p.ST=st; p.T=.65; p.R=L==='V1'?.04:L==='V2'?.12:.35; if(L!=='V4')p.Q=.08;}
+   set(L,['III','aVF'],()=>{p.ST=-.12; p.T=-.04;}); if(L==='II')p.ST=-.04; }},
+ {id:'stemi_lat', grp:'ACS', name:'Lateral STEMI', th:'ST↑ I, aVL, V5, V6 · reciprocal III, aVF', mod(L,p){
+   set(L,LAT,()=>{p.ST=L==='aVL'?.28:.22; p.T=.45; p.Q=.1;}); set(L,['III','aVF'],()=>{p.ST=-.18; p.T=-.06;}); if(L==='II')p.ST=-.05; }},
+ {id:'stemi_al', grp:'ACS', name:'Anterolateral STEMI', th:'ST↑ V1–V6, I, aVL · reciprocal inferior', mod(L,p){
+   const st={V1:.18,V2:.36,V3:.42,V4:.36,V5:.28,V6:.2,I:.2,aVL:.24}[L]; if(st){p.ST=st; p.T=.6; if(['V1','V2','V3'].includes(L))p.R=.1;}
+   set(L,['III','aVF'],()=>{p.ST=-.18;p.T=-.05;}); }},
+ {id:'stemi_post', grp:'ACS', name:'Posterior STEMI', th:'ST↓ แนวราบ V1–V3 + R สูง (ดู V7–V9)', mod(L,p){
+   const st={V1:-.22,V2:-.28,V3:-.2}[L]; if(st){p.ST=st; p.R=L==='V1'?.75:L==='V2'?1.1:1.0; p.S=L==='V1'?.35:.5; p.T=.35;} }},
+ {id:'ischemia', grp:'ACS', name:'Ischemia / NSTEMI', th:'ST↓ กว้าง + ST↑ aVR', mod(L,p){
+   set(L,['I','II','aVF','V4','V5','V6'],()=>{p.ST=-.16; p.T=-.06;}); if(L==='III'){p.ST=-.08;} if(L==='aVR'){p.ST=.14;} if(L==='V3'){p.ST=-.08;} }},
+ {id:'wellens', grp:'ACS', name:'Wellens syndrome', th:'T inversion ลึก สมมาตร V2–V3', g:{tSym:true}, mod(L,p){
+   const t={V1:-.2,V2:-.62,V3:-.6,V4:-.35}[L]; if(t!==undefined){p.T=t;p.ST=.03;} }},
+ {id:'dewinter', grp:'ACS', name:'de Winter T waves', th:'J-point ↓ upsloping + T สูง V1–V6', g:{tSym:true}, mod(L,p){
+   const t={V1:.5,V2:1.0,V3:1.05,V4:.95,V5:.7,V6:.5}[L]; if(t){p.STd=-.38; p.T=t; p.ST=0;} if(L==='aVR'){p.ST=.12;} }},
+ {id:'oldmi', grp:'ACS', name:'Old inferior MI', th:'Q wave ลึก II, III, aVF', mod(L,p){
+   set(L,INF,()=>{p.Q=L==='II'?.3:.45; p.R=L==='II'?.6:.25; p.T=L==='II'?.05:-.12;}); }},
+ {id:'pericarditis', grp:'อื่นๆ', name:'Pericarditis', th:'ST↑ กระจาย concave + PR depression', mod(L,p){
+   if(L==='aVR'){p.ST=-.12; p.PRd=.06; return;} if(L==='V1'){p.ST=-.03; return;}
+   p.ST={I:.12,II:.16,III:.06,aVL:.05,aVF:.12,V2:.18,V3:.2,V4:.2,V5:.18,V6:.14}[L]||0; p.PRd=-.06; }},
+ {id:'er', grp:'อื่นๆ', name:'Early repolarization', th:'J-notch + ST↑ concave V2–V5', mod(L,p){
+   const st={V2:.16,V3:.2,V4:.2,V5:.14,II:.06,aVF:.05}[L]; if(st){p.ST=st; p.J=.12; p.T=Math.max(p.T||0,.6);} }},
+ {id:'wpw', grp:'Conduction', name:'WPW', th:'PR สั้น + delta wave', g:{pr:100,qrs:125}, mod(L,p){
+   p.D=({I:.4,II:.45,III:.08,aVR:-.35,aVL:.3,aVF:.3,V1:.3,V2:.45,V3:.5,V4:.5,V5:.48,V6:.42})[L]*1; if(L==='V1'){p.R=.55;p.S=.45;} p.T*=.6; }},
+ {id:'lbbb', grp:'Conduction', name:'LBBB', th:'QRS กว้าง, QS ใน V1, R บาก V6', g:{qrs:150,tw:1.25}, mod(L,p){
+   if(['V1','V2','V3'].includes(L)){p.Q=0;p.R=.08;p.S=L==='V1'?1.4:1.8;p.Rp=0;p.ST={V1:.18,V2:.3,V3:.25}[L];p.T=.4;}
+   else if(['I','aVL','V5','V6'].includes(L)){p.Q=0;p.S=0;p.R=.85;p.Rp=.85;p.ST=-.12;p.T=-.32;}
+   else if(L==='V4'){p.R=.5;p.S=.9;p.ST=.06;p.T=.1;}
+   else if(L==='aVR'){p.R=0;p.S=.9;p.T=.3;} else {p.R*=.6;p.Rp=.3;p.T=-.05;} }},
+ {id:'rbbb', grp:'Conduction', name:'RBBB', th:'rsR\' V1 + S กว้าง I, V6', g:{qrs:130}, mod(L,p){
+   if(L==='V1'){p.R=.25;p.S=.3;p.Rp=.95;p.ST=-.05;p.T=-.22;}
+   else if(L==='V2'){p.R=.3;p.S=.6;p.Rp=.55;p.T=-.05;}
+   else if(['I','aVL','V5','V6'].includes(L)){p.Rp=-.32;}
+   else if(L==='aVR'){p.Rp=.3;} }},
+ {id:'lafb', grp:'Conduction', name:'LAFB', th:'Left axis deviation qR ใน I, aVL / rS ใน II, III, aVF', mod(L,p){
+   Object.assign(p, {I:{Q:.1,R:.65,S:.05},aVL:{Q:.1,R:.8,S:.02,T:.15},II:{Q:0,R:.25,S:.7},III:{Q:0,R:.15,S:.95,T:.0},aVF:{Q:0,R:.2,S:.8,T:.08},aVR:{R:.12,S:.4,Rp:.15}}[L]||{}); }},
+ {id:'lvh', grp:'Hypertrophy', name:'LVH with strain', th:'Voltage สูง + strain V5–V6, I, aVL', g:{qrs:100}, mod(L,p){
+   Object.assign(p,{V1:{S:2.2},V2:{S:2.8},V3:{S:1.6,R:.6},V4:{R:2.1,S:.6},V5:{R:3.0,S:.1},V6:{R:2.4},I:{R:1.3},aVL:{R:1.3,S:.1}}[L]||{});
+   if(['V5','V6','I','aVL'].includes(L)){p.ST=-.12;p.T=-.32;} }},
+ {id:'rvh', grp:'Hypertrophy', name:'RVH', th:'R สูง V1, right axis, strain V1–V3', mod(L,p){
+   Object.assign(p,{V1:{R:1.2,S:.2,ST:-.08,T:-.3},V2:{R:.9,S:.6,ST:-.06,T:-.25},V3:{R:.8,S:.8,T:-.1},V5:{R:.5,S:.8},V6:{R:.4,S:.9},I:{R:.2,S:.6},III:{R:1.0,S:.05},aVF:{R:.9},aVR:{R:.4,S:.3},aVL:{R:.1,S:.6,T:-.05}}[L]||{}); }},
+ {id:'hyperk', grp:'Electrolyte', name:'Hyperkalemia', th:'T สูงแหลม, P แบน, QRS กว้าง', g:{qrs:125,tw:.55,tSym:true,pAmp:.35,pr:200}, mod(L,p){
+   p.T=({I:.6,II:.9,III:.5,aVR:-.55,aVL:.3,aVF:.7,V1:.4,V2:1.35,V3:1.45,V4:1.25,V5:.95,V6:.7})[L]; }},
+ {id:'hypok', grp:'Electrolyte', name:'Hypokalemia', th:'T แบน, ST↓ เล็กน้อย, U wave เด่น', mod(L,p){
+   p.T*=.35; if(L!=='aVR'){p.ST=-.06;} p.U=({II:.16,III:.1,aVF:.14,V2:.28,V3:.32,V4:.26,V5:.2,V6:.14,I:.08,V1:.1})[L]||0; }},
+ {id:'hyperca', grp:'Electrolyte', name:'Hypercalcemia', th:'QT สั้น (ST segment สั้น)', g:{qtc:320}},
+ {id:'hypoca', grp:'Electrolyte', name:'Hypocalcemia', th:'QT ยาว จาก ST segment ยาว', g:{qtc:530}},
+ {id:'tca', grp:'Toxicology', name:'TCA overdose', th:'QRS กว้าง + R สูงใน aVR, S ลึกใน I', g:{qrs:135,qtc:470}, mod(L,p){
+   if(L==='aVR')p.Rp=.55; if(L==='I'||L==='aVL')p.Rp=-.35; if(L==='V1')p.Rp=.25; }},
+ {id:'dig', grp:'Toxicology', name:'Digoxin effect', th:'ST scoop (reverse tick), QT สั้น', g:{qtc:350,pr:210}, mod(L,p){
+   if(['I','II','aVF','V4','V5','V6','III'].includes(L)){p.SC=-.2; p.T=.08;} }},
+ {id:'hypothermia', grp:'อื่นๆ', name:'Hypothermia', th:'Osborn (J) wave, QT ยาว, shivering artifact', g:{qtc:520,tremor:1}, mod(L,p){
+   p.J=({I:.25,II:.5,III:.42,aVF:.45,aVL:.15,V2:.25,V3:.5,V4:.6,V5:.55,V6:.42,aVR:-.25})[L]||0; }},
+ {id:'brugada', grp:'อื่นๆ', name:'Brugada (type 1)', th:'Coved ST↑ V1–V2 + T inversion', g:{qrs:105}, mod(L,p){
+   if(L==='V1'||L==='V2'){p.Rp=L==='V1'?.35:.2;p.J=.32;p.ST=L==='V1'?.28:.24;p.T=-.32;} }},
+ {id:'longqt', grp:'อื่นๆ', name:'Long QT', th:'QTc ~ 560 ms', g:{qtc:560,tw:1.3}},
+ {id:'pe', grp:'อื่นๆ', name:'Pulmonary embolism', th:'S1Q3T3 + T inversion V1–V4 + RBBB', mod(L,p){
+   if(L==='I'){p.S=.45;} if(L==='III'){p.Q=.25;p.T=-.25;} if(L==='aVF'){p.T=-.08;}
+   const t={V1:-.3,V2:-.38,V3:-.3,V4:-.15}[L]; if(t)p.T=t; if(L==='V1')p.Rp=.35; }},
+ {id:'effusion', grp:'อื่นๆ', name:'Pericardial effusion', th:'Low voltage + electrical alternans', g:{volt:.4,alt:.28}},
+];
+const MO = Object.fromEntries(MORPHS.map(m=>[m.id,m]));
+
+// Ectopic / special complexes (independent of morphology)
+const ECT = {
+ pvcA: {g:{qrs:150,tw:1.4,qtc:430}, L:{V1:{R:1.4,T:-.6},V2:{R:1.2,S:.3,T:-.5},V3:{R:.8,S:.8,T:-.2},V4:{R:.5,S:1.1,T:.3},V5:{R:.3,S:1.3,T:.5},V6:{R:.2,S:1.4,T:.5},I:{R:.8,T:-.4},II:{R:.3,S:1.2,T:.4},III:{S:1.5,T:.6},aVR:{R:.5,S:.3,T:-.1},aVL:{R:1.1,T:-.5},aVF:{S:1.4,T:.5}}},
+ pvcB: {g:{qrs:150,tw:1.4,qtc:430}, L:{V1:{R:.1,S:1.6,T:.6},V2:{R:.2,S:1.8,T:.7},V3:{R:.5,S:1.4,T:.5},V4:{R:1.2,S:.6,T:-.3},V5:{R:1.5,T:-.6},V6:{R:1.4,T:-.6},I:{R:.6,T:-.3},II:{R:1.5,T:-.6},III:{R:1.2,T:-.5},aVR:{S:1.2,T:.5},aVL:{R:.2,S:.5,T:.2},aVF:{R:1.4,T:-.6}}},
+ paced:{g:{qrs:160,tw:1.4,qtc:440}, L:{V1:{S:1.5,T:.5},V2:{S:1.6,T:.55},V3:{S:1.3,T:.45},V4:{S:1.0,T:.4},V5:{R:.4,S:.7,T:.1},V6:{R:.6,S:.4,T:-.2},I:{R:.9,T:-.35},aVL:{R:1.0,T:-.4},II:{S:1.0,T:.3},III:{S:1.3,T:.5},aVF:{S:1.2,T:.45},aVR:{R:.3,S:.4}}},
+};
+ECT.esc   = {g:{qrs:130,tw:1.3,qtc:440}, L:Object.fromEntries(LEADS.map(l=>[l,scaleP(ECT.pvcB.L[l],.75)]))};
+ECT.agon  = {g:{qrs:240,tw:2.2,qtc:520}, L:Object.fromEntries(LEADS.map(l=>[l,scaleP(ECT.pvcB.L[l],.5)]))};
+ECT.vt    = {g:{qrs:160,tw:1.2,qtc:380}, L:ECT.pvcA.L};
+function scaleP(o,f){ const r={}; for(const k in o) r[k]=o[k]*f; return r; }
+const FIELDS=['P','P2','Q','R','S','Rp','D','J','ST','STd','SC','PRd','T','T2','U'];
+function fillP(o){ const r={}; for(const f of FIELDS) r[f]=+(o&&o[f])||0; return r; }
+for (const k in ECT){ ECT[k].Lp = LEADS.map(l=>fillP(ECT[k].L[l])); ECT[k].gg = Object.assign({}, G0, ECT[k].g); }
+
+// lead factors for rhythm baselines
+const F_AF  = [.35,.8,.7,-.3,.3,.75,1.3,.8,.6,.5,.4,.35];
+const F_FL  = [.06,.32,.32,-.18,-.12,.32,.22,.12,.1,.1,.08,.06];
+const F_VF  = [.6,1,.85,-.7,-.4,.9,1.1,1.2,1.1,1,.9,.7];
+const F_SPK = [1.2,1.8,1.2,-1.5,-.4,1.5,-1.5,-1.8,1.5,1.5,1.5,1.2];
+const F_CPR = [.6,1,.8,-.8,-.3,.9,.7,1,1.1,1,.9,.8];
+
+const PRESETS = [
+ {id:'normal', name:'ผู้ป่วยปกติ', en:'Normal', set:{rhythm:'nsr', morph:'normal', vit:{hr:78,spo2:98,sys:122,dia:78,etco2:38,rr:16,temp:36.8}, cpr:false}},
+ {id:'hypovol', name:'Hypovolemic shock', en:'เลือดออก / ขาดน้ำ', set:{rhythm:'st', morph:'normal', vit:{hr:132,spo2:95,sys:78,dia:50,etco2:27,rr:26,temp:36.1}, cpr:false}},
+ {id:'sepsis', name:'Septic shock', en:'ไข้ ความดันต่ำ หายใจเร็ว', set:{rhythm:'st', morph:'normal', vit:{hr:126,spo2:91,sys:80,dia:42,etco2:26,rr:28,temp:39.3}, cpr:false}},
+ {id:'istemi', name:'Inferior STEMI + brady', en:'ST↑ II, III, aVF', set:{rhythm:'sb', morph:'stemi_inf', vit:{hr:50,spo2:95,sys:94,dia:60,etco2:35,rr:20,temp:36.7}, cpr:false}},
+ {id:'astemi', name:'Anterior STEMI', en:'ST↑ V1–V4', set:{rhythm:'st', morph:'stemi_ant', vit:{hr:106,spo2:94,sys:102,dia:68,etco2:34,rr:22,temp:36.8}, cpr:false}},
+ {id:'hyperk', name:'Hyperkalemia', en:'T สูงแหลม QRS กว้าง', set:{rhythm:'sb', morph:'hyperk', vit:{hr:52,spo2:96,sys:108,dia:66,etco2:33,rr:22,temp:36.6}, cpr:false}},
+ {id:'pe', name:'Pulmonary embolism', en:'S1Q3T3 · SpO₂ ต่ำ', set:{rhythm:'st', morph:'pe', vit:{hr:124,spo2:86,sys:92,dia:60,etco2:24,rr:30,temp:37.4}, cpr:false}},
+ {id:'tamponade', name:'Cardiac tamponade', en:'Low voltage + alternans · PP แคบ', set:{rhythm:'st', morph:'effusion', vit:{hr:124,spo2:92,sys:80,dia:64,etco2:27,rr:28,temp:36.9}, cpr:false}},
+ {id:'tca', name:'TCA overdose', en:'QRS กว้าง · R สูง aVR', set:{rhythm:'st', morph:'tca', vit:{hr:134,spo2:93,sys:84,dia:48,etco2:48,rr:10,temp:37.9}, cpr:false}},
+ {id:'hypothermia', name:'Hypothermia', en:'Osborn wave · Temp 30.5', set:{rhythm:'sb', morph:'hypothermia', vit:{hr:40,spo2:90,sys:86,dia:52,etco2:30,rr:8,temp:30.5}, cpr:false}},
+ {id:'chb', name:'Symptomatic bradycardia', en:'Complete heart block', set:{rhythm:'chb', morph:'normal', vit:{hr:34,spo2:95,sys:74,dia:42,etco2:33,rr:20,temp:36.7}, cpr:false}},
+ {id:'arrest', name:'Cardiac arrest (VF)', en:'ไม่มีชีพจร ไม่หายใจ', set:{rhythm:'vf', vit:{hr:0,spo2:70,sys:0,dia:0,etco2:6,rr:0}, cpr:false}},
+ {id:'cpr', name:'กำลังทำ CPR', en:'CPR + BVM · EtCO₂ 16', set:{vit:{sys:0,dia:0,etco2:16,rr:10}, cpr:true}},
+ {id:'rosc', name:'ROSC', en:'กลับมามีชีพจร · EtCO₂ พุ่ง', set:{rhythm:'st', vit:{hr:112,spo2:93,sys:96,dia:58,etco2:44,rr:12}, cpr:false}},
+];
+const VITF = [
+ {k:'hr',   label:'HR',       unit:'/min', min:0, max:250, step:1, big:5},
+ {k:'spo2', label:'SpO₂',     unit:'%',    min:40, max:100, step:1, big:1},
+ {k:'sys',  label:'Systolic', unit:'mmHg', min:0, max:260, step:1, big:5},
+ {k:'dia',  label:'Diastolic',unit:'mmHg', min:0, max:160, step:1, big:5},
+ {k:'etco2',label:'EtCO₂',    unit:'mmHg', min:0, max:100, step:1, big:2},
+ {k:'rr',   label:'RR',       unit:'/min', min:0, max:60,  step:1, big:2},
+ {k:'temp', label:'Temp',     unit:'°C',   min:28, max:43, step:.1, big:.1},
+];
+const VLAB = Object.fromEntries(VITF.map(v=>[v.k,v.label]));
+const ENERGIES = [2,5,10,15,20,30,50,70,100,120,150,170,200,300,360];
+
+/* ---------------------------------------------------------- transport */
+const IS_ART = !!(window.claude && typeof window.claude.use === 'function');
+function cUse(name){ return IS_ART ? window.claude.use(name).catch(()=>null) : Promise.resolve(null); }
+let DL = null; if (IS_ART) cUse('downloads').then(d=>{DL=d;});
+
+async function openChannel(code, role, onMsg, onState){
+  const api = {send(){}, peers(){return 0;}, kind:'none'};
+  if (IS_ART){
+    const room = await Promise.race([cUse('room'), new Promise(r=>setTimeout(()=>r(null), 9000))]);
+    if (room){
+      try{
+        const r = await room.join('pms-'+code);
+        r.on('m', msg => { if (msg.sameTab) return; onMsg(msg.data); });
+        const upd = () => onState({connected:r.connected(), peers:Math.max(0, r.peers().length-1)});
+        r.onPeers(upd); r.onConnection(upd);
+        api.send = d => { r.emit('m', d).catch(()=>{}); };
+        api.peers = () => Math.max(0, r.peers().length-1);
+        api.kind = 'room';
+        return api;
+      }catch(e){ console.warn('room join failed', e); }
+    }
+  }
+  // Plain web page: BroadcastChannel (same browser) + PeerJS (other devices)
+  const sends = [];
+  let bc = null;
+  try { bc = new BroadcastChannel('pms-'+code); bc.onmessage = e => onMsg(e.data); sends.push(d=>bc.postMessage(d)); } catch(e){}
+  api.kind = 'web';
+  const conns = new Set();
+  let peerCount = 0;
+  const report = () => onState({connected: role==='monitor' ? true : conns.size>0 || !!bc, peers: conns.size});
+  sends.push(d => { for (const c of conns) { try{ if (c.open) c.send(d); }catch(e){} } });
+  api.send = d => sends.forEach(f=>f(d));
+  api.peers = () => conns.size;
+  loadScript('https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js').then(()=>{
+    if (!window.Peer) return;
+    const pid = 'pmsim-v1-'+code;
+    const wire = c => { c.on('open', ()=>{ conns.add(c); report(); }); c.on('data', d=>onMsg(d)); c.on('close', ()=>{ conns.delete(c); report(); }); c.on('error', ()=>{ conns.delete(c); report(); }); };
+    if (role==='monitor'){
+      const p = new window.Peer(pid);
+      p.on('connection', wire);
+      p.on('disconnected', ()=>{ try{p.reconnect();}catch(e){} });
+      p.on('error', e=>console.warn('peer', e.type));
+    } else {
+      const p = new window.Peer();
+      const dial = () => { const c = p.connect(pid, {reliable:true}); wire(c); c.on('close', ()=>setTimeout(dial, 2000)); };
+      p.on('open', dial);
+      p.on('error', e=>{ console.warn('peer', e.type); if (e.type==='peer-unavailable') setTimeout(dial, 3000); });
+    }
+  }).catch(()=>{});
+  setTimeout(report, 50);
+  return api;
+}
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=rej; document.head.appendChild(s); }); }
+
+/* ------------------------------------------------------------- routing */
+function route(){
+  const m = /^#room-(\d{6})$/.exec(location.hash||'');
+  if (m) return startRemote(m[1]);
+  $('#home').hidden = false;
+}
+$('#goMonitor').onclick = () => { $('#home').hidden = true; startMonitor(); };
+$('#codeInput').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g,'').slice(0,6); });
+$('#codeForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#codeInput').value; if (/^\d{6}$/.test(v)) { $('#home').hidden = true; startRemote(v); } else toast('กรุณากรอกรหัส 6 หลัก'); });
+
+function drawQR(canvas, text){
+  const ctx = canvas.getContext('2d');
+  if (!window.qrcode){ canvas.width=200; canvas.height=200; ctx.fillStyle='#fff'; ctx.fillRect(0,0,200,200); ctx.fillStyle='#000'; ctx.font='14px sans-serif'; ctx.fillText('QR ไม่พร้อม', 50, 100); return; }
+  const q = window.qrcode(0,'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), cs = 6, m = 2; canvas.width = canvas.height = (n+m*2)*cs;
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#000';
+  for (let r=0;r<n;r++) for (let c=0;c<n;c++) if (q.isDark(r,c)) ctx.fillRect((c+m)*cs,(r+m)*cs,cs,cs);
+}
+function joinUrl(code){
+  if (IS_ART) return ARTIFACT_URL ? ARTIFACT_URL.replace(/#.*$/,'')+'#room-'+code : '';
+  return location.origin + location.pathname + '#room-' + code;
+}
+
+/* =====================================================================
+   MONITOR
+   ===================================================================== */
+function startMonitor(){
+  const mon = $('#monitor'); mon.hidden = false;
+  const code = String(Math.floor(100000 + Math.random()*900000));
+  $('#roomCode').textContent = code;
+
+  /* ---------------- simulation state */
+  const sim = {
+    rhythm:'nsr', morph:'normal', lead:1,
+    vit:{hr:78,spo2:98,sys:122,dia:78,etco2:38,rr:16,temp:36.8},
+    tgt:null, ramps:{},
+    conn:{ecg:true,spo2:true,co2:true}, cpr:false, paceThr:70,
+    started:false, t0:0, startWall:0,
+  };
+  sim.tgt = Object.assign({}, sim.vit);
+  const pacer = {on:false, mode:'demand', rate:70, ma:0, capture:false};
+  const defib = {state:'idle', energy:200, sync:false, chargeEnd:0, readyAt:0, syncPress:0};
+  const nibp = {state:'idle', last:null, cuff:0, start:0, auto:0, nextAuto:0, dur:0, result:null};
+  let EV = [];                       // scheduled cardiac events (sorted by t)
+  const S = {t:0, n:0, lastQ:-1e9, at:0, fAnchor:0};  // rhythm scheduler
+  const PS = {t:0};                  // pacer scheduler
+  let MP = [], MG = G0;              // morphology params per lead, global params
+  const events = [];                 // debrief log
+  let silenceUntil = 0, beepOn = true;
+
+  function computeMorph(){
+    const m = MO[sim.morph] || MO.normal;
+    MG = Object.assign({}, G0, m.g||{});
+    MP = LEADS.map(L => { const p = fillP(BASE[L]); if (m.mod) m.mod(L, p); for (const f of FIELDS) p[f] = +p[f] || 0; return p; });
+  }
+  computeMorph();
+  const R = () => RH[sim.rhythm];
+
+  /* ---------------- event log */
+  function log(src, text){
+    const e = {i:events.length, ts:Date.now(), el: sim.started ? Date.now()-sim.startWall : 0, src, text};
+    events.push(e);
+    ch && ch.send({t:'ev', e});
+  }
+
+  /* ---------------- scheduler */
+  const now = () => performance.now();
+  function pushP(t, a=1){ EV.push({k:'P', t, a}); }
+  function pushQ(t, type='n', rr){
+    if (pacer.capture && type!=='paced') return;
+    const perf = (R().pulse!==false) && sim.vit.sys >= 40;
+    const pa = type==='n' ? 1 : type==='paced' ? .9 : .45;
+    EV.push({k:'Q', t, type, rr: rr || 60000/Math.max(20,sim.vit.hr), perf, pa, alt: (S.n & 1)});
+    S.lastQ = t;
+  }
+  const RRms = () => 60000/Math.max(5, sim.vit.hr);
+  const jit = (x,j) => x*(1+(Math.random()*2-1)*j);
+  function sinusBeat(pr, pvcEvery){
+    const rr = jit(RRms(), .02); const pr0 = pr || MG.pr;
+    pushP(S.t); pushQ(S.t+pr0, 'n', rr); S.t += rr; S.n++;
+    return rr;
+  }
+  const STEPS = {
+    nsr(){ sinusBeat(); }, sb(){ sinusBeat(); }, st(){ sinusBeat(); }, pea(){ sinusBeat(); },
+    avb1(){ sinusBeat(Math.max(300, MG.pr+140)); },
+    pac(){ S.n++; const rr = RRms();
+      if (S.n % 7 === 0){ const tp = S.t - rr*.38; pushP(tp, .55); pushQ(tp+140, 'n', rr*.62); S.t = tp + rr; }
+      else { pushP(S.t); pushQ(S.t+MG.pr, 'n', rr); S.t += jit(rr,.02); } },
+    af(){ const rr = RRms()*(.6+Math.random()*.8); pushQ(S.t, 'n', rr); S.t += rr; S.n++; },
+    afl2(){ fl(2); }, afl4(){ fl(4); },
+    svt(){ const rr = jit(RRms(), .01); pushQ(S.t, 'n', rr); S.t += rr; S.n++; },
+    mat(){ const rr = RRms()*(.72+Math.random()*.56); const a=[1,-.45,.55,1.35,.7][Math.floor(Math.random()*5)]; const pr = 110+Math.random()*90; pushP(S.t, a); pushQ(S.t+pr,'n',rr); S.t += rr; S.n++; },
+    pvc(){ S.n++; const rr = RRms(); if (S.n % 6 === 0){ pushQ(S.lastQ + rr*.6, 'pvcA', rr*.6); S.t += rr; } else { pushP(S.t); pushQ(S.t+MG.pr,'n',rr); S.t += jit(rr,.02); } },
+    pvcm(){ S.n++; const rr = RRms(); if (Math.random() < .28 && S.n>2){ pushQ(S.lastQ + rr*(.5+Math.random()*.15), Math.random()<.5?'pvcA':'pvcB', rr*.6); S.t += rr; } else { pushP(S.t); pushQ(S.t+MG.pr,'n',rr); S.t += jit(rr,.02); } },
+    big(){ const rr = RRms(); pushP(S.t); const q = S.t+MG.pr; pushQ(q,'n',rr); pushQ(q+rr*.6,'pvcA',rr*.6); S.t += 2*rr; S.n+=2; },
+    tri(){ const rr = RRms(); pushP(S.t); pushQ(S.t+MG.pr,'n',rr); pushP(S.t+rr); const q2=S.t+rr+MG.pr; pushQ(q2,'n',rr); pushQ(q2+rr*.6,'pvcA',rr*.6); S.t += 3*rr; S.n+=3; },
+    wen(){ const A = 60000/Math.max(10, sim.vit.hr*4/3); const i = S.n % 4; pushP(S.t); if (i<3) pushQ(S.t + [170,270,340][i], 'n', A); S.t += A; S.n++; },
+    mob2(){ const A = 60000/Math.max(10, sim.vit.hr*4/3); const i = S.n % 4; pushP(S.t); if (i<3) pushQ(S.t + 180, 'n', A); S.t += A; S.n++; },
+    avb21(){ const A = 60000/Math.max(10, sim.vit.hr*2); pushP(S.t); if (S.n % 2 === 0) pushQ(S.t + 180, 'n', 2*A); S.t += A; S.n++; },
+    chb(){ const rr = jit(RRms(), .01); const until = S.t + rr; if (S.at < S.t - 2000) S.at = S.t - 300; while (S.at < until){ pushP(S.at); S.at += 60000/88; } pushQ(S.t + 40, 'esc', rr); S.t += rr; S.n++; },
+    junc(){ const rr = jit(RRms(), .01); pushQ(S.t, 'n', rr); pushP(S.t + 70, -.45); S.t += rr; S.n++; },
+    aivr(){ const rr = jit(RRms(), .01); pushQ(S.t, 'pvcB', rr); S.t += rr; S.n++; },
+    paced(){ const rr = RRms(); EV.push({k:'S', t:S.t}); pushQ(S.t+2, 'paced', rr); S.t += rr; S.n++; },
+    vt(){ const rr = jit(RRms(), .008); pushQ(S.t, 'vt', rr); S.t += rr; S.n++; },
+    agon(){ const rr = RRms()*(.8+Math.random()*.6); pushQ(S.t, 'agon', rr); S.t += rr; S.n++; },
+    vf(){ S.t += 500; }, vff(){ S.t += 500; }, tdp(){ S.t += 500; }, asys(){ S.t += 500; },
+  };
+  function fl(ratio){
+    const fr = clamp(sim.vit.hr*ratio, 220, 350), Fp = 60000/fr, rr = Fp*ratio;
+    if (!S.fAnchor) S.fAnchor = S.t;
+    pushQ(S.t, 'n', rr); S.t += rr; S.n++;
+    S.fPer = Fp;
+  }
+  function intrinsicRate(){ const r = R(); if (r.chaos || r.flat) return 0; if (r.id==='agon') return sim.vit.hr; return sim.vit.hr; }
+  function pacerDrive(){ return pacer.on && pacer.ma > 0 && (pacer.mode==='fixed' || intrinsicRate() < pacer.rate); }
+  function updCapture(){
+    const cap = pacerDrive() && pacer.ma >= sim.paceThr && !R().chaos;
+    if (cap !== pacer.capture){
+      pacer.capture = cap;
+      if (pacer.on) log('student', cap ? `♥ Pacing: ได้ capture ที่ ${pacer.ma} mA, rate ${pacer.rate} ppm` : `♥ Pacing: เสีย capture (${pacer.ma} mA)`);
+      resched();
+    }
+  }
+  function schedule(until){
+    let guard = 0;
+    while (S.t < until && guard++ < 200) STEPS[sim.rhythm]();
+    if (pacerDrive()){
+      const PI = 60000/pacer.rate;
+      if (PS.t < now() - 1000) PS.t = now() + 150;
+      while (PS.t < until){
+        EV.push({k:'S', t:PS.t});
+        if (pacer.capture){ const perf = sim.vit.sys >= 40 && R().id!=='pea'; EV.push({k:'Q', t:PS.t+3, type:'paced', rr:PI, perf, pa:.9, alt:0}); S.lastQ = PS.t+3; }
+        PS.t += PI;
+      }
+    } else PS.t = until;
+    EV.sort((a,b)=>a.t-b.t);
+  }
+  function resched(){
+    const t = now();
+    EV = EV.filter(e => e.t <= t + 5);
+    S.t = Math.max(t + 60, S.lastQ + 380 - MG.pr);
+    S.at = 0; S.fAnchor = 0;
+    PS.t = Math.max(t + 200, S.lastQ + 400);
+  }
+  function prune(){ const t = now() - 16000; let i = 0; while (i < EV.length && EV[i].t < t) i++; if (i) EV.splice(0, i); }
+  function lb(t){ let lo=0, hi=EV.length; while (lo<hi){ const mid=(lo+hi)>>1; if (EV[mid].t < t) lo=mid+1; else hi=mid; } return lo; }
+
+  /* ---------------- waveforms */
+  function qrst(dt, p, g, rr, volt){
+    const d = g.qrs;
+    if (dt < -g.pr - 10) return 0;
+    let v = 0;
+    if (p.PRd && dt < 2) v += p.PRd * sig((dt + g.pr - 95)/6) * sig(-dt/3);
+    if (dt < -2) return v;
+    const QT = clamp(g.qtc * Math.sqrt(clamp(rr,280,2200)/1000), d + 150, 720);
+    if (dt > QT + 200) return v;
+    if (dt < d*1.7){
+      v += (-p.Q*G(dt,d*.12,d*.06) + p.R*G(dt,d*.38,d*.1) - p.S*G(dt,d*.62,d*.09) + p.Rp*G(dt,d*.84,d*.08)) * volt;
+      if (p.D) v += p.D*sig((dt-d*.05)/(d*.09))*sig((d*.62-dt)/(d*.05))*volt;
+    }
+    const sdu = 46*g.tw, sdd = (g.tSym?46:30)*g.tw;
+    const tc = QT - 2.3*sdd;
+    if (p.J) v += p.J*G(dt, d*1.05, 15)*volt;
+    if (p.ST) v += p.ST * sig((dt - d*.95)/4) * sig((tc - dt)/28);
+    if (p.STd) v += p.STd * sig((dt - d*.9)/3) * Math.exp(-Math.max(0, dt-d)/((tc-d)*.75));
+    if (p.SC) v += p.SC * G(dt, (d+tc)/2 + 15, (tc-d)/2.6);
+    if (p.T) v += p.T * G(dt, tc, dt < tc ? sdu : sdd) * (g.volt<1 ? .6 : 1);
+    if (p.T2) v += p.T2 * G(dt, tc + sdd*1.6, sdd*.9);
+    if (p.U) v += p.U * G(dt, QT + 80, 36);
+    return v;
+  }
+  function pw(dt, p, a){ if (dt < -5 || dt > 150) return 0; const amp = a<0 ? Math.abs(p.P||.1)*a*1.1 : p.P*a; return (amp*G(dt,45,19) + p.P2*a*G(dt,72,14))*MG.pAmp; }
+  function baseline(t, li){
+    let v = .03*Math.sin(t/4100*6.283 + li) + .009*hash((t/4|0) + li*7777) + .012*vnoise(t/45, li);
+    const r = sim.rhythm;
+    if (r==='af') v += .075*F_AF[li]*(Math.sin(t*.0396 + 2*Math.sin(t*.0057)) + .6*Math.sin(t*.0497 + 1.1 + li));
+    else if (r==='afl2' || r==='afl4'){ const Fp = S.fPer || 200; const ph = (((t - (S.fAnchor||0) + Fp*.4) % Fp) + Fp) % Fp / Fp; v += F_FL[li] * (ph < .75 ? (.5 - ph/.75) : (-.5 + (ph-.75)/.25)) * 1.25; }
+    else if (r==='vf' || r==='vff'){ const A = r==='vf' ? .95 : .22; const o = li*.7; const am = .65 + .35*Math.sin(t*.0012 + o*.3);
+      v += A*am*F_VF[li]*(.55*Math.sin(t*.0296 + 1.3*Math.sin(t*.0023+o) + o) + .35*Math.sin(t*.0383 + 2*Math.sin(t*.0014) + o*1.7) + .25*vnoise(t/55, 3+li)); }
+    else if (r==='tdp'){ const o = li*.4; v += 1.25*F_VF[li]*Math.cos(t/2600*Math.PI)*Math.sin(t*.0264 + o) + .15*vnoise(t/60, li); }
+    if (MG.tremor) v += .045*hash((t/7|0)+li*31)*(.5+.5*Math.sin(t/650));
+    return v;
+  }
+  function paramsFor(type, li){
+    switch(type){
+      case 'n': return [MP[li], MG, MG.volt];
+      case 'pvcA': return [ECT.pvcA.Lp[li], ECT.pvcA.gg, 1];
+      case 'pvcB': return [ECT.pvcB.Lp[li], ECT.pvcB.gg, 1];
+      case 'esc': return [ECT.esc.Lp[li], ECT.esc.gg, 1];
+      case 'agon': return [ECT.agon.Lp[li], ECT.agon.gg, 1];
+      case 'vt': return [ECT.vt.Lp[li], ECT.vt.gg, 1];
+      case 'paced': return [ECT.paced.Lp[li], ECT.paced.gg, 1];
+    }
+    return [MP[li], MG, 1];
+  }
+  function ecgAt(t, li){
+    let v = baseline(t, li);
+    for (let i = lb(t - 1100); i < EV.length; i++){
+      const e = EV[i]; if (e.t > t + 320) break; const dt = t - e.t;
+      if (e.k === 'P') v += pw(dt, MP[li], e.a);
+      else if (e.k === 'Q'){ const [p,g,vo] = paramsFor(e.type, li); const al = MG.alt && e.type==='n' ? (e.alt ? 1+MG.alt : 1-MG.alt) : 1; v += qrst(dt, p, g, e.rr, vo*al); }
+      else if (e.k === 'S'){ if (dt >= 0 && dt < 5) v += F_SPK[li]; }
+      else if (e.k === 'X'){ if (dt >= 0 && dt < 2500){ v += dt < 25 ? 6*Math.sign(F_SPK[li]) : -2.4*Math.sign(F_SPK[li])*Math.exp(-(dt-25)/380); } }
+    }
+    if (sim.cpr) v += cprWave(t)*F_CPR[li]*1.1;
+    return v;
+  }
+  function cprWave(t){ const per = 60000/110; const ph = (t % per)/per; return ph < .45 ? Math.sin(Math.PI*ph/.45) : -.18*Math.sin(Math.PI*(ph-.45)/.55); }
+  function plethAt(t){
+    if (!sim.conn.spo2) return 0;
+    const amp = clamp((sim.vit.sys - sim.vit.dia)/45, .22, 1.15);
+    let v = 0;
+    for (let i = lb(t - 2200); i < EV.length; i++){
+      const e = EV[i]; if (e.t > t) break; if (e.k !== 'Q' || !e.perf) continue;
+      const dur = clamp(e.rr*.92, 330, 950); const x = (t - e.t - 190)/dur;
+      if (x < 0 || x > 1) continue;
+      let y = x < .17 ? Math.sin(Math.PI/2*x/.17) : Math.pow(1-(x-.17)/.83, 1.35);
+      y += .1*G(x,.47,.045) - .05*G(x,.41,.03);
+      v += y*amp*e.pa;
+    }
+    if (sim.cpr) v += .32*Math.max(0, cprWave(t - 80));
+    return v + .006*vnoise(t/40, 9);
+  }
+  let co2Phase = 0, co2LastT = 0;
+  function co2Step(t){
+    const dt = co2LastT ? t - co2LastT : 0; co2LastT = t;
+    if (!sim.conn.co2) return 0;
+    const rr = sim.vit.rr; if (rr <= 0) { co2Phase = 0; return 0; }
+    const per = 60000/rr; co2Phase = (co2Phase + dt/per) % 1;
+    const tau = co2Phase*per, ex = Math.min(per*.56, 3200);
+    let v;
+    if (tau < ex){ const up = sig((tau - ex*.1)/(Math.min(ex,1800)*.028)); v = up*(.9 + .1*tau/ex); }
+    else v = Math.exp(-(tau-ex)/70);
+    return v*sim.vit.etco2 + .25*vnoise(t/80, 5);
+  }
+
+  /* ---------------- vitals, ramps */
+  function setTarget(k, v, sec){
+    const f = VITF.find(x=>x.k===k); if (!f) return;
+    v = clamp(+v, f.min, f.max); if (!isFinite(v)) return;
+    sim.tgt[k] = v;
+    if (sec > 0){ sim.ramps[k] = {from: sim.vit[k], to: v, t0: now(), dur: sec*1000}; }
+    else { delete sim.ramps[k]; sim.vit[k] = v; }
+  }
+  function updRamps(t){
+    for (const k in sim.ramps){ const r = sim.ramps[k]; const f = clamp((t - r.t0)/r.dur, 0, 1); sim.vit[k] = r.from + (r.to - r.from)*f; if (f >= 1) delete sim.ramps[k]; }
+  }
+  function setRhythm(id, hrGiven){
+    if (!RH[id]) return;
+    sim.rhythm = id; const r = RH[id];
+    if (!hrGiven && r.hr && (sim.tgt.hr < r.hr[0] || sim.tgt.hr > r.hr[1])) setTarget('hr', r.def, 0);
+    resched(); updCapture();
+  }
+
+  /* ---------------- traces */
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  class Trace {
+    constructor(canvas, o){ this.c = canvas; this.ctx = canvas.getContext('2d'); Object.assign(this, {secs:6, dt:4, color:'#3cf27c', lw:2}, o); this.reset(); }
+    reset(){ this.lastT = null; this.px = null; this.size(); }
+    size(){ const r = this.c.getBoundingClientRect(); this.W = Math.max(10, Math.round(r.width*dpr)); this.H = Math.max(10, Math.round(r.height*dpr)); this.c.width = this.W; this.c.height = this.H; }
+    xOf(t){ return ((t/1000) % this.secs)/this.secs*this.W; }
+    draw(t){
+      const ctx = this.ctx;
+      if (this.lastT === null){ this.lastT = t; this.px = this.xOf(t); this.py = this.map(this.fn(t)); return; }
+      if (t - this.lastT > 1500) this.lastT = t - 1500;
+      const gap = 14*dpr;
+      const x0 = this.px, x1 = this.xOf(t);
+      // erase ahead
+      if (x1 >= x0){ ctx.clearRect(x0+1, 0, x1-x0+gap, this.H); if (x1+gap > this.W) ctx.clearRect(0,0,x1+gap-this.W,this.H); }
+      else { ctx.clearRect(x0+1, 0, this.W-x0, this.H); ctx.clearRect(0, 0, x1+gap, this.H); }
+      ctx.strokeStyle = this.color; ctx.lineWidth = this.lw*dpr; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(this.px, this.py);
+      let tt = this.lastT + this.dt;
+      for (; tt <= t; tt += this.dt){
+        const x = this.xOf(tt), y = this.map(this.fn(tt));
+        if (x < this.px){ ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y); }
+        else ctx.lineTo(x, y);
+        this.px = x; this.py = y;
+      }
+      ctx.stroke();
+      if (this.after) this.after(this.lastT, tt - this.dt);
+      this.lastT = tt - this.dt;
+    }
+  }
+  const ecgOn = () => sim.conn.ecg;
+  const mvMap = tr => v => clamp(tr.H*.56 - v*tr.H*.3, 2*dpr, tr.H-2*dpr);
+  const tEcg = new Trace($('#cEcg'), {secs:6, color:'#3cf27c', fn: t => ecgOn() ? ecgAt(t, sim.lead) : .01*vnoise(t/50,1)});
+  tEcg.map = v => clamp(tEcg.H*.58 - v*tEcg.H*.3, 2*dpr, tEcg.H-2*dpr);
+  tEcg.after = (a, b) => {
+    if (!defib.sync || !ecgOn()) return;
+    const ctx = tEcg.ctx; ctx.fillStyle = '#fff';
+    for (let i = lb(a - 60); i < EV.length; i++){ const e = EV[i]; if (e.k!=='Q') continue; const tp = e.t + paramsFor(e.type, sim.lead)[1].qrs*.38; if (tp > b) break; if (tp <= a) continue; const x = tEcg.xOf(tp); ctx.beginPath(); ctx.moveTo(x-6*dpr, 4*dpr); ctx.lineTo(x+6*dpr, 4*dpr); ctx.lineTo(x, 14*dpr); ctx.fill(); }
+  };
+  const tPl = new Trace($('#cPl'), {secs:6, color:'#33e3ff', fn: plethAt});
+  tPl.map = v => clamp(tPl.H*.88 - v*tPl.H*.68, 2*dpr, tPl.H-2*dpr);
+  const tCo = new Trace($('#cCo'), {secs:12, dt:20, color:'#ffe04a', fn: co2Step});
+  tCo.map = v => { const sc = sim.vit.etco2 > 50 ? 100 : 50; return clamp(tCo.H*.9 - v/sc*tCo.H*.78, 2*dpr, tCo.H-2*dpr); };
+  // 12-lead live view
+  const tw = $('#twelve');
+  const order = ['I','aVR','V1','V4','II','aVL','V2','V5','III','aVF','V3','V6'];
+  const t12 = [];
+  order.forEach(L => { const d = document.createElement('div'); d.className='cell'; d.dataset.lead = LI[L]; d.innerHTML = `<span>${L}</span><canvas></canvas>`; tw.appendChild(d);
+    const li = LI[L]; const tr = new Trace(d.querySelector('canvas'), {secs:2.5, lw:1.6, color:'#3cf27c', fn: t => ecgOn() ? ecgAt(t, li) : 0}); tr.map = v => clamp(tr.H*.6 - v*tr.H*.34, 1, tr.H-1); t12.push(tr); });
+  { const d = document.createElement('div'); d.className='cell long'; d.innerHTML = `<span>II · rhythm</span><canvas></canvas>`; tw.appendChild(d);
+    const tr = new Trace(d.querySelector('canvas'), {secs:10, lw:1.6, color:'#3cf27c', fn: t => ecgOn() ? ecgAt(t, 1) : 0}); tr.map = v => clamp(tr.H*.6 - v*tr.H*.3, 1, tr.H-1); t12.push(tr); }
+  tw.addEventListener('click', e => { const c = e.target.closest('.cell'); if (c && c.dataset.lead){ sim.lead = +c.dataset.lead; $('#leadSel').value = sim.lead; $('#ecgLab').textContent = LEADS[sim.lead]; $$('.cell', tw).forEach(x=>x.classList.toggle('sel', x===c)); } });
+  let view12 = false;
+  const allTr = () => view12 ? [tPl, tCo, ...t12] : [tEcg, tPl, tCo];
+  window.addEventListener('resize', () => [tEcg,tPl,tCo,...t12].forEach(t=>t.reset()));
+
+  /* ---------------- audio */
+  let AC = null, master = null;
+  function audio(){ if (!AC){ try{ AC = new (window.AudioContext||window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = .5; master.connect(AC.destination); }catch(e){} } if (AC && AC.state==='suspended') AC.resume(); return AC; }
+  function tone(f, dur, vol=.25, type='sine', when=0, f2){
+    if (!AC) return; const t0 = AC.currentTime + when; const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.linearRampToValueAtTime(f2, t0+dur);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0+.008); g.gain.setValueAtTime(vol, t0+dur-.02); g.gain.linearRampToValueAtTime(0, t0+dur);
+    o.connect(g); g.connect(master); o.start(t0); o.stop(t0+dur+.02);
+    return o;
+  }
+  function noiseBurst(dur, vol){ if (!AC) return; const n = AC.sampleRate*dur|0; const b = AC.createBuffer(1, n, AC.sampleRate); const d = b.getChannelData(0); for (let i=0;i<n;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/n, 2); const s = AC.createBufferSource(); s.buffer = b; const f = AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value = 380; const g = AC.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(master); s.start(); }
+  function beep(){ if (!beepOn || !AC) return; const s = clamp(Math.round(sim.vit.spo2), 50, 100); const f = sim.conn.spo2 && plethHasPulse() ? 470 + (s-50)*8.6 : 880; tone(f, .07, .18, 'sine'); }
+  let chargeOsc = null, readyTimer = null;
+
+  /* ---------------- derived numbers */
+  let dispHR = null, dispPR = null, lastBeepT = 0, lastHeart = 0;
+  function rateFrom(filter){
+    const t = now(); const qs = [];
+    for (let i = EV.length-1; i >= 0 && qs.length < 6; i--){ const e = EV[i]; if (e.t > t) continue; if (e.k==='Q' && filter(e)) qs.push(e.t); if (e.t < t - 12000) break; }
+    if (qs.length < 2) return qs.length && t - qs[0] < 3000 ? null : 0;
+    const last = qs[0]; const ints = []; for (let i=0;i<qs.length-1;i++) ints.push(qs[i]-qs[i+1]);
+    const avg = ints.reduce((a,b)=>a+b,0)/ints.length;
+    if (t - last > Math.max(3500, avg*2.2)) return 0;
+    return Math.round(60000/avg);
+  }
+  function plethHasPulse(){ const t = now(); for (let i = EV.length-1; i>=0; i--){ const e = EV[i]; if (e.t > t) continue; if (t - e.t > 3500) break; if (e.k==='Q' && e.perf) return true; } return false; }
+
+  /* ---------------- alarms */
+  let alarms = [], alarmIdx = 0, nextAlarmSound = 0;
+  function evalAlarms(){
+    const A = []; const r = R(); const v = sim.vit;
+    if (!sim.conn.ecg) A.push({l:'tech', m:'ECG LEADS OFF', p:'hr'});
+    else if (r.id==='vf' || r.id==='vff') A.push({l:'red', m:'*** VENT FIB', p:'hr'});
+    else if (r.id==='tdp') A.push({l:'red', m:'*** VTACH / VFIB', p:'hr'});
+    else if (dispHR === 0) A.push({l:'red', m:'*** ASYSTOLE', p:'hr'});
+    else if (r.id==='vt' && !pacer.capture) A.push({l:'red', m:'*** VTACH', p:'hr'});
+    else if (dispHR != null){
+      if (dispHR < 40) A.push({l:'red', m:'*** EXTREME BRADY '+dispHR, p:'hr'});
+      else if (dispHR > 150) A.push({l:'red', m:'*** EXTREME TACHY '+dispHR, p:'hr'});
+      else if (dispHR < 50) A.push({l:'yel', m:'** HR '+dispHR+' < 50', p:'hr'});
+      else if (dispHR > 120) A.push({l:'yel', m:'** HR '+dispHR+' > 120', p:'hr'});
+      if (['pvc','pvcm','big','tri'].includes(r.id)) A.push({l:'yel', m:'** PVCs', p:'hr'});
+    }
+    if (!sim.conn.spo2) A.push({l:'tech', m:'SpO₂ PROBE OFF', p:'sp'});
+    else if (!plethHasPulse()) A.push({l:'tech', m:'SpO₂ NO PULSE', p:'sp'});
+    else if (v.spo2 < 85) A.push({l:'red', m:'*** DESAT '+Math.round(v.spo2), p:'sp'});
+    else if (v.spo2 < 90) A.push({l:'yel', m:'** SpO₂ '+Math.round(v.spo2)+' < 90', p:'sp'});
+    if (nibp.last && !nibp.last.fail){ const s = nibp.last.sys; if (s < 80) A.push({l:'red', m:'*** NIBP SYS '+s+' < 80', p:'bp'}); else if (s < 90) A.push({l:'yel', m:'** NIBP SYS '+s+' < 90', p:'bp'}); else if (s > 180) A.push({l:'yel', m:'** NIBP SYS '+s+' > 180', p:'bp'}); }
+    if (!sim.conn.co2) A.push({l:'tech', m:'CO₂ LINE OFF', p:'co'});
+    else if (v.rr <= 0) A.push({l:'red', m:'*** APNEA', p:'co'});
+    else { if (v.etco2 < 25) A.push({l:'yel', m:'** EtCO₂ '+Math.round(v.etco2)+' < 25', p:'co'}); else if (v.etco2 > 50) A.push({l:'yel', m:'** EtCO₂ '+Math.round(v.etco2)+' > 50', p:'co'});
+      if (v.rr < 8) A.push({l:'yel', m:'** awRR '+Math.round(v.rr)+' < 8', p:'co'}); else if (v.rr > 30) A.push({l:'yel', m:'** awRR '+Math.round(v.rr)+' > 30', p:'co'}); }
+    if (v.temp < 35) A.push({l:'yel', m:'** TEMP '+v.temp.toFixed(1)+' < 35.0', p:'te'}); else if (v.temp > 38.5) A.push({l:'yel', m:'** TEMP '+v.temp.toFixed(1)+' > 38.5', p:'te'});
+    const rank = {red:0, yel:1, tech:2}; A.sort((a,b)=>rank[a.l]-rank[b.l]);
+    alarms = A;
+    // UI
+    const bar = $('#alarmBar'); bar.innerHTML = '';
+    const shown = A.slice(0, 3);
+    if (A.length > 3){ alarmIdx = (alarmIdx+1) % A.length; }
+    shown.forEach(a => { const s = document.createElement('span'); s.className = 'al '+a.l; s.textContent = a.m; bar.appendChild(s); });
+    const map = {hr:'#nbHR', sp:'#nbSP', bp:'#nbBP', co:'#nbCO', te:'#nbTE'};
+    for (const p in map){ const best = A.find(a=>a.p===p && a.l!=='tech'); const n = $(map[p]); n.classList.toggle('a-red', !!best && best.l==='red'); n.classList.toggle('a-yel', !!best && best.l==='yel'); }
+    // sound
+    const t = now(); const top = A.find(a=>a.l!=='tech') || A[0];
+    if (sim.started && top && t >= nextAlarmSound && t >= silenceUntil){
+      if (top.l==='red'){ [0,.16,.32,.66,.82].forEach(w=>tone(988, .12, .22, 'triangle', w)); nextAlarmSound = t + 4200; }
+      else if (top.l==='yel'){ [0,.22,.44].forEach(w=>tone(660, .16, .18, 'triangle', w)); nextAlarmSound = t + 8000; }
+      else { tone(520, .2, .12, 'sine'); nextAlarmSound = t + 12000; }
+    }
+    const sb = $('#bSilence');
+    if (t < silenceUntil){ sb.textContent = '🔕 ' + mmss(silenceUntil - t); sb.classList.add('on'); } else { sb.textContent = '🔕 Alarm'; sb.classList.remove('on'); }
+  }
+
+  /* ---------------- numerics */
+  function updNums(){
+    const r = R(); const t = now();
+    const hr = !sim.conn.ecg ? null : r.chaos ? null : rateFrom(()=>true);
+    dispHR = hr;
+    const pr = sim.conn.spo2 && plethHasPulse() ? rateFrom(e=>e.perf) : null;
+    dispPR = pr;
+    $('#vHR').textContent = hr == null ? '---' : hr;
+    $('#sHR').textContent = sim.conn.ecg ? (pacer.on ? 'ECG · PACING' : 'ECG') : (pr ? 'จาก SpO₂' : '');
+    $('#sPace').textContent = pacer.on ? (pacer.capture ? 'CAPTURE' : 'NO CAPTURE') : '';
+    const spOk = sim.conn.spo2 && pr;
+    $('#vSP').textContent = spOk ? Math.round(sim.vit.spo2) : '---';
+    $('#vPR').textContent = pr ? pr : '--';
+    $('#spPerf').textContent = spOk ? (sim.vit.sys - sim.vit.dia < 20 ? 'Perf ต่ำ' : '') : '';
+    const coOk = sim.conn.co2;
+    $('#vCO').textContent = coOk ? Math.round(sim.vit.rr > 0 ? sim.vit.etco2 : 0) : '---';
+    $('#vRR').textContent = coOk ? Math.round(sim.vit.rr) : '--';
+    $('#coScale').textContent = sim.vit.etco2 > 50 ? '0–100 mmHg' : '0–50 mmHg';
+    $('#vTE').textContent = sim.vit.temp.toFixed(1);
+    $('#ecgOff').hidden = sim.conn.ecg; $('#plOff').hidden = sim.conn.spo2; $('#coOff').hidden = sim.conn.co2;
+    // NIBP
+    if (nibp.state !== 'idle'){ $('#bpCuff').textContent = 'cuff ' + Math.round(nibp.cuff); }
+    else $('#bpCuff').textContent = '';
+    $('#sBP').textContent = nibp.state!=='idle' ? 'กำลังวัด…' : nibp.auto ? `Auto ${nibp.auto} นาที · อีก ${mmss(nibp.nextAuto - Date.now())}` : 'Manual';
+    if (nibp.last){ if (nibp.last.fail){ $('#vBP').textContent = '---/---'; $('#vMAP').textContent = 'วัดไม่ได้'; } else { $('#vBP').textContent = nibp.last.sys+'/'+nibp.last.dia; $('#vMAP').textContent = '('+nibp.last.map+')'; } $('#bpTime').textContent = hms(new Date(nibp.last.ts)).slice(0,5); }
+    // clocks
+    $('#clock').textContent = hms(new Date());
+    $('#elapsed').textContent = '⏱ ' + (sim.started ? mmss(Date.now() - sim.startWall) : '00:00');
+    $('#rdot').classList.toggle('on', ch && ch.peers() > 0);
+  }
+
+  /* ---------------- NIBP */
+  function startNibp(by){
+    if (nibp.state !== 'idle') return;
+    audio();
+    nibp.state = 'inflate'; nibp.start = now(); nibp.cuff = 0;
+    nibp.target = clamp(Math.max(160, sim.vit.sys + 30), 140, 280);
+    tone(300, .15, .1);
+    if (by) log(by, by==='student' ? 'NIBP: กดวัดความดัน' : 'NIBP: ผู้สอนสั่งวัดความดัน');
+  }
+  function nibpTick(dt){
+    if (nibp.state === 'inflate'){ nibp.cuff += dt*.05; if (nibp.cuff >= nibp.target){ nibp.state = 'deflate'; } }
+    else if (nibp.state === 'deflate'){ nibp.cuff -= dt*.009; const stopAt = Math.max(20, sim.vit.dia - 12);
+      if (nibp.cuff <= stopAt){ finishNibp(); } }
+  }
+  function finishNibp(){
+    nibp.state = 'idle'; nibp.cuff = 0;
+    const ok = sim.vit.sys >= 40 && plethHasPulseRaw();
+    if (!ok){ nibp.last = {fail:true, ts:Date.now()}; log('system', 'NIBP: วัดไม่ได้ (ไม่พบชีพจร)'); tone(400,.3,.15); }
+    else { const s = Math.round(sim.vit.sys + (Math.random()*4-2)), d = Math.round(sim.vit.dia + (Math.random()*4-2)); nibp.last = {sys:s, dia:d, map:Math.round(d + (s-d)/3), ts:Date.now()}; log('system', `NIBP: ${s}/${d} (${nibp.last.map}) mmHg`); tone(880,.12,.15); tone(880,.12,.15,'sine',.18); }
+    sendStatus();
+  }
+  function plethHasPulseRaw(){ const t = now(); for (let i = EV.length-1; i>=0; i--){ const e = EV[i]; if (e.t > t) continue; if (t - e.t > 3500) break; if (e.k==='Q' && e.perf) return true; } return false; }
+  function instantNibp(){ const s = Math.round(sim.tgt.sys), d = Math.round(sim.tgt.dia); if (s < 40){ nibp.last = {fail:true, ts:Date.now()}; } else nibp.last = {sys:s, dia:d, map:Math.round(d+(s-d)/3), ts:Date.now()}; nibp.state='idle'; }
+
+  /* ---------------- defib */
+  function setEnergy(dir){ const i = ENERGIES.indexOf(defib.energy); defib.energy = ENERGIES[clamp((i<0?12:i)+dir, 0, ENERGIES.length-1)]; if (defib.state==='ready' || defib.state==='charging'){ disarm('เปลี่ยนพลังงาน — ต้อง Charge ใหม่'); } updDefib(); }
+  function charge(){
+    audio();
+    if (defib.state === 'charging') return;
+    stopReady();
+    defib.state = 'charging'; const ms = 1600 + defib.energy*9; defib.chargeEnd = now() + ms;
+    if (AC){ chargeOsc = tone(420, ms/1000, .12, 'sawtooth', 0, 1250); }
+    log('student', `⚡ Charge ${defib.energy} J (${defib.sync?'SYNC':'Async'})`);
+    updDefib();
+  }
+  function stopReady(){ if (readyTimer){ clearInterval(readyTimer); readyTimer = null; } if (chargeOsc){ try{chargeOsc.stop();}catch(e){} chargeOsc = null; } }
+  function ready(){ defib.state = 'ready'; defib.readyAt = now(); readyTimer = setInterval(()=>{ tone(1040,.09,.16,'square'); tone(1040,.09,.16,'square',.14); }, 900); updDefib(); }
+  function disarm(why){ stopReady(); defib.state = 'idle'; log('student', '⚡ Disarm' + (why?` (${why})`:'')); updDefib(); }
+  function pressShock(){
+    if (defib.state !== 'ready') return;
+    if (defib.sync){ defib.state = 'waitsync'; defib.syncPress = now(); updDefib(); return; }
+    deliver(now());
+  }
+  function deliver(t){
+    stopReady();
+    const rname = R().name + (sim.morph!=='normal' ? ' · '+MO[sim.morph].name : '');
+    EV.push({k:'X', t}); EV.sort((a,b)=>a.t-b.t);
+    noiseBurst(.35, .9); tone(140,.25,.35,'sine');
+    const f = $('#flash'); f.style.opacity = .55; setTimeout(()=>f.style.opacity = 0, 90);
+    log('student', `⚡ SHOCK ${defib.energy} J (${defib.sync?'SYNC':'Async'}) — ขณะจังหวะ ${rname}, HR ${dispHR==null?'---':dispHR}`);
+    defib.state = 'idle'; updDefib();
+    ch && ch.send({t:'shock', energy:defib.energy, sync:defib.sync, rhythm:rname});
+  }
+  function defibTick(){
+    const t = now();
+    if (defib.state === 'charging' && t >= defib.chargeEnd) ready();
+    if (defib.state === 'ready' && t - defib.readyAt > 60000) disarm('Auto disarm 60 วิ');
+    if (defib.state === 'waitsync'){
+      const q = EV.find(e => e.k==='Q' && e.t > defib.syncPress && e.t <= t);
+      if (q) deliver(q.t + 20);
+      else if (t - defib.syncPress > 4000){ defib.state = 'ready'; defib.readyAt = t; $('#dStat').textContent = 'ไม่พบ R-wave สำหรับ SYNC — ยังไม่ช็อก'; toast('SYNC: ไม่พบ R-wave จึงไม่ปล่อยไฟ'); log('student', '⚡ กด Shock แบบ SYNC แต่ไม่พบ R-wave (ไม่ได้ปล่อยไฟ)'); return; }
+    }
+  }
+  function updDefib(){
+    $('#eVal').textContent = defib.energy + ' J';
+    $('#syncOn').classList.toggle('on', defib.sync); $('#syncOff').classList.toggle('on', !defib.sync);
+    const sb = $('#shockBtn'); sb.disabled = defib.state !== 'ready' && defib.state !== 'waitsync'; sb.classList.toggle('ready', defib.state==='ready');
+    $('#disarmBtn').disabled = defib.state === 'idle';
+    $('#dStat').textContent = {idle:'พร้อม · เลือกพลังงาน แล้วกด Charge', charging:'กำลัง Charge '+defib.energy+' J …', ready:'CHARGED '+defib.energy+' J — กด SHOCK', waitsync:'SYNC: รอ R-wave …'}[defib.state];
+    $('#bDefib').classList.toggle('on', defib.state!=='idle');
+    sendStatus();
+  }
+  $('#eUp').onclick = () => setEnergy(1); $('#eDn').onclick = () => setEnergy(-1);
+  $('#syncOn').onclick = () => { if (!defib.sync){ defib.sync = true; log('student','⚡ เปิดโหมด SYNC (Cardioversion)'); updDefib(); } };
+  $('#syncOff').onclick = () => { if (defib.sync){ defib.sync = false; log('student','⚡ ปิด SYNC (Async defibrillation)'); if (defib.state==='waitsync') defib.state='ready'; updDefib(); } };
+  $('#chargeBtn').onclick = charge; $('#shockBtn').onclick = pressShock; $('#disarmBtn').onclick = () => disarm();
+
+  /* ---------------- pacer */
+  let paceLogTimer = null;
+  function pacerChanged(what){
+    updPacer(); resched(); updCapture();
+    clearTimeout(paceLogTimer);
+    if (what) paceLogTimer = setTimeout(()=>log('student', `♥ Pacer ${what}: rate ${pacer.rate} ppm, ${pacer.ma} mA (${pacer.mode==='demand'?'Demand':'Fixed'})`), 1500);
+  }
+  function updPacer(){
+    $('#pRate').textContent = pacer.rate; $('#pMa').textContent = pacer.ma;
+    $('#pcOn').classList.toggle('on', pacer.on); $('#pcOff').classList.toggle('on', !pacer.on);
+    $('#pmDemand').classList.toggle('on', pacer.mode==='demand'); $('#pmFixed').classList.toggle('on', pacer.mode==='fixed');
+    $('#pStat').textContent = !pacer.on ? 'Pacer OFF' : pacer.ma === 0 ? 'PACING · เพิ่ม mA' : !pacerDrive() ? 'Demand: inhibited (HR เองสูงกว่า)' : pacer.capture ? `CAPTURE ✓  ${pacer.rate} ppm / ${pacer.ma} mA` : `ยังไม่ capture · ${pacer.ma} mA`;
+    $('#bPacer').classList.toggle('on', pacer.on);
+    sendStatus();
+  }
+  $('#pcOn').onclick = () => { if (!pacer.on){ pacer.on = true; audio(); log('student', `♥ เปิด Pacer: rate ${pacer.rate} ppm, ${pacer.ma} mA`); pacerChanged(); } };
+  $('#pcOff').onclick = () => { if (pacer.on){ pacer.on = false; log('student', '♥ ปิด Pacer'); pacerChanged(); } };
+  $('#pmDemand').onclick = () => { pacer.mode = 'demand'; pacerChanged('mode'); };
+  $('#pmFixed').onclick = () => { pacer.mode = 'fixed'; pacerChanged('mode'); };
+  $$('[data-pace]').forEach(b => b.onclick = () => { const d = +b.dataset.d; if (b.dataset.pace==='rate') pacer.rate = clamp(pacer.rate + d, 30, 180); else pacer.ma = clamp(pacer.ma + d, 0, 200); pacerChanged('ปรับ'); });
+
+  /* ---------------- buttons */
+  const tog = id => { const p = $('#'+id); p.hidden = !p.hidden; };
+  $('#bDefib').onclick = () => { tog('defibP'); audio(); };
+  $('#bPacer').onclick = () => { tog('pacerP'); audio(); };
+  $$('[data-close]').forEach(b => b.onclick = () => { $('#'+b.dataset.close).hidden = true; });
+  $('#bNibp').onclick = () => startNibp('student');
+  $('#autoNibp').onchange = e => { nibp.auto = +e.target.value; nibp.nextAuto = Date.now() + nibp.auto*60000; log('student', nibp.auto ? `NIBP: ตั้ง Auto ทุก ${nibp.auto} นาที` : 'NIBP: ปิด Auto'); if (nibp.auto) startNibp(); };
+  const ls = $('#leadSel'); LEADS.forEach((L,i)=>{ const o = document.createElement('option'); o.value = i; o.textContent = L; ls.appendChild(o); }); ls.value = 1;
+  ls.onchange = () => { sim.lead = +ls.value; $('#ecgLab').textContent = LEADS[sim.lead]; tEcg.reset(); log('student', `เลือก Lead ${LEADS[sim.lead]}`); };
+  $('#b12').onclick = () => { view12 = !view12; $('#twelve').hidden = !view12; $('#b12').classList.toggle('on', view12); $$('.waves > .wave')[0].style.visibility = view12 ? 'hidden' : ''; [tEcg,...t12].forEach(t=>t.reset()); if (view12) log('student','เปิดหน้าจอ 12-Lead ECG'); };
+  $('#twelve').style.gridRow = '1 / 2';
+  $('#bSilence').onclick = () => { const t = now(); if (t < silenceUntil){ silenceUntil = 0; } else { silenceUntil = t + 120000; log('student','🔕 ปิดเสียง Alarm 2 นาที'); } evalAlarms(); };
+  $('#sndBtn').onclick = () => { beepOn = !beepOn; $('#sndBtn').textContent = beepOn ? '🔊' : '🔈'; audio(); };
+  $('#fsBtn').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (d.requestFullscreen ? d.requestFullscreen() : Promise.reject())).catch(()=>toast('เบราว์เซอร์นี้ไม่รองรับเต็มจอ ลองกด F11')); };
+  $('#roomChip').onclick = () => showStart(true);
+  $('#bPrint').onclick = () => { printOut('strip'); log('student', `🖨 Print rhythm strip (Lead ${LEADS[sim.lead]})`); };
+  $('#bPrint12').onclick = () => { printOut('12'); log('student', '🖨 Print 12-Lead ECG'); };
+
+  /* ---------------- print */
+  function printOut(kind){
+    const mm = 5, T1 = now(), cv = document.createElement('canvas');
+    const W = 262*mm, rowH = 32*mm, head = 16*mm;
+    const H = kind === '12' ? head + rowH*4 + 6*mm : head + 42*mm + 22*mm + 6*mm;
+    cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = '#fff9f8'; c.fillRect(0,0,W,H);
+    const gx0 = 6*mm, gy0 = head, gW = 250*mm, gH = H - head - 4*mm;
+    for (let x=0; x<=250; x++){ c.strokeStyle = x%5 ? '#f6cfd5' : '#e58e9c'; c.lineWidth = x%5 ? 1 : 1.6; c.beginPath(); c.moveTo(gx0+x*mm, gy0); c.lineTo(gx0+x*mm, gy0+gH); c.stroke(); }
+    for (let y=0; y*mm<=gH; y++){ c.strokeStyle = y%5 ? '#f6cfd5' : '#e58e9c'; c.lineWidth = y%5 ? 1 : 1.6; c.beginPath(); c.moveTo(gx0, gy0+y*mm); c.lineTo(gx0+gW, gy0+y*mm); c.stroke(); }
+    const d = new Date();
+    c.fillStyle = '#222'; c.font = `600 ${3.6*mm}px "IBM Plex Sans Thai", Tahoma, sans-serif`;
+    c.fillText(kind==='12' ? '12-Lead ECG' : `Rhythm strip · Lead ${LEADS[sim.lead]}`, gx0, 6*mm);
+    c.font = `${2.8*mm}px "IBM Plex Sans Thai", Tahoma, sans-serif`;
+    const bp = nibp.last && !nibp.last.fail ? `${nibp.last.sys}/${nibp.last.dia}` : '---/---';
+    c.fillText(`${d.toLocaleDateString('th-TH')} ${hms(d)}   HR ${dispHR==null?'---':dispHR}   SpO₂ ${sim.conn.spo2&&dispPR?Math.round(sim.vit.spo2):'---'}%   NIBP ${bp}   EtCO₂ ${Math.round(sim.vit.etco2)}   RR ${Math.round(sim.vit.rr)}   Temp ${sim.vit.temp.toFixed(1)}`, gx0, 11*mm);
+    c.textAlign = 'right'; c.fillText('25 mm/s · 10 mm/mV · Patient Monitor Simulator', gx0+gW, 6*mm); c.textAlign = 'left';
+    const pxms = 25*mm/1000;
+    function trace(li, tStart, ms, x0, yMid, fn){
+      c.strokeStyle = '#111'; c.lineWidth = 1.7; c.beginPath();
+      for (let t = 0; t <= ms; t += 2){ const v = fn ? fn(tStart+t) : (sim.conn.ecg ? ecgAt(tStart + t, li) : 0); const x = x0 + t*pxms, y = yMid - clamp(v, -2.6, 2.6)*10*mm; t ? c.lineTo(x,y) : c.moveTo(x,y); }
+      c.stroke();
+    }
+    function cal(x, yMid){ c.strokeStyle = '#111'; c.lineWidth = 1.7; c.beginPath(); c.moveTo(x, yMid); c.lineTo(x+1*mm, yMid); c.lineTo(x+1*mm, yMid-10*mm); c.lineTo(x+4*mm, yMid-10*mm); c.lineTo(x+4*mm, yMid); c.lineTo(x+5*mm, yMid); c.stroke(); }
+    const t0 = T1 - 10000;
+    if (kind === '12'){
+      const cols = [['I','II','III'],['aVR','aVL','aVF'],['V1','V2','V3'],['V4','V5','V6']];
+      for (let r = 0; r < 3; r++){
+        const yMid = gy0 + rowH*r + rowH*.6; cal(gx0, yMid);
+        for (let k = 0; k < 4; k++){ const L = cols[k][r]; const x0 = gx0 + 6*mm + k*61*mm; trace(LI[L], t0 + k*2500, 2440, x0, yMid); c.fillStyle='#111'; c.font = `700 ${3*mm}px sans-serif`; c.fillText(L, x0+1*mm, yMid - 12*mm); if (k) { c.beginPath(); c.moveTo(x0, yMid-3*mm); c.lineTo(x0, yMid+3*mm); c.stroke(); } }
+      }
+      const yMid = gy0 + rowH*3 + rowH*.6; cal(gx0, yMid); trace(1, t0, 9760, gx0+6*mm, yMid); c.font = `700 ${3*mm}px sans-serif`; c.fillText('II', gx0+7*mm, yMid - 12*mm);
+    } else {
+      const yMid = gy0 + 26*mm; cal(gx0, yMid); trace(sim.lead, t0, 9760, gx0+6*mm, yMid);
+      c.font = `700 ${3*mm}px sans-serif`; c.fillStyle='#111'; c.fillText(LEADS[sim.lead], gx0+7*mm, gy0+6*mm);
+      const y2 = gy0 + 42*mm + 18*mm; c.fillText('Pleth', gx0+7*mm, y2 - 14*mm);
+      trace(0, t0, 9760, gx0+6*mm, y2, t => plethAt(t)*1.1);
+      c.fillStyle = '#c0392b'; c.font = `700 ${3*mm}px sans-serif`;
+      EV.forEach(e => { if (e.k==='X' && e.t >= t0 && e.t <= T1){ const x = gx0+6*mm + (e.t-t0)*pxms; c.fillText('⚡ Shock', x-6*mm, gy0+4*mm); } });
+    }
+    const url = cv.toDataURL('image/png');
+    const name = (kind==='12'?'12lead':'rhythm')+'-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+'.png';
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="ovc" style="max-width:min(1160px,100%)"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>${kind==='12'?'12-Lead ECG':'Rhythm strip'}</b><div style="display:flex;gap:8px"><button class="btn pri" data-save>บันทึกเป็นรูป</button><button class="btn" data-x>ปิด</button></div></div><div class="printimg"><img alt="ECG print" src="${url}"></div><p class="muted" style="margin:0">ถ้าปุ่มบันทึกใช้ไม่ได้ ให้คลิกขวาหรือกดค้างที่รูปเพื่อบันทึก</p></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('[data-x]').onclick = () => ov.remove();
+    ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+    ov.querySelector('[data-save]').onclick = () => {
+      if (DL){ cv.toBlob(b => DL.save({filename:name, data:b}).catch(()=>{}), 'image/png'); }
+      else { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+    };
+  }
+
+  /* ---------------- start overlay */
+  function showStart(again){
+    const ov = document.createElement('div'); ov.className = 'ov';
+    const url = joinUrl(code);
+    ov.innerHTML = `<div class="ovc"><div class="start"><div class="qrbox"><canvas></canvas></div><div style="display:grid;gap:12px">
+      <div class="muted">รหัสห้อง</div><div class="bigcode">${code.slice(0,3)} ${code.slice(3)}</div>
+      <ol class="steps" style="padding-left:18px"><li>ใช้มือถือสแกน QR code นี้${IS_ART?' (มือถือต้องเข้าสู่ระบบ Claude บัญชีเดียวกับเครื่องนี้)':''}</li><li>หรือเปิดลิงก์เดียวกันบนมือถือ เลือก “รีโมตผู้สอน” แล้วกรอกรหัส</li><li>กดปุ่มด้านล่างเพื่อเริ่มแสดงผลและเปิดเสียง</li></ol>
+      <button class="btn pri big" data-go>${again?'กลับสู่จอ Monitor':'▶ เริ่มแสดงผล'}</button>
+      <div class="muted" data-st>${ch ? (ch.peers()>0?'มือถือเชื่อมต่อแล้ว ✓':'รอมือถือเชื่อมต่อ…') : 'กำลังเปิดห้อง…'}</div></div></div></div>`;
+    document.body.appendChild(ov);
+    const cnv = ov.querySelector('canvas');
+    if (url) drawQR(cnv, url); else { cnv.parentElement.innerHTML = '<div style="color:#000;text-align:center;padding:10px;font-size:14px">เปิดลิงก์นี้บนมือถือ<br>แล้วกรอกรหัสห้อง</div>'; }
+    const stEl = ov.querySelector('[data-st]');
+    const iv = setInterval(()=>{ if (!document.body.contains(ov)) return clearInterval(iv); stEl.textContent = ch ? (ch.peers()>0?'มือถือเชื่อมต่อแล้ว ✓':'รอมือถือเชื่อมต่อ…') : 'กำลังเปิดห้อง…'; }, 800);
+    ov.querySelector('[data-go]').onclick = () => {
+      ov.remove(); audio();
+      if (!sim.started){ sim.started = true; sim.startWall = Date.now(); log('system', 'เริ่มแสดงผล Monitor'); if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{}); }
+    };
+  }
+
+  /* ---------------- messaging */
+  let ch = null;
+  const seen = [];
+  let lastStatusSent = 0;
+  function status(){
+    const v = sim.vit, r = (x,d=0) => +(+x).toFixed(d);
+    return {t:'st', ack: seen.slice(-12), rhythm:sim.rhythm, morph:sim.morph, cpr:sim.cpr, conn:sim.conn, paceThr:sim.paceThr,
+      vit:{hr:r(v.hr),spo2:r(v.spo2),sys:r(v.sys),dia:r(v.dia),etco2:r(v.etco2),rr:r(v.rr),temp:r(v.temp,1)},
+      tgt:{hr:r(sim.tgt.hr),spo2:r(sim.tgt.spo2),sys:r(sim.tgt.sys),dia:r(sim.tgt.dia),etco2:r(sim.tgt.etco2),rr:r(sim.tgt.rr),temp:r(sim.tgt.temp,1)},
+      ramping: Object.keys(sim.ramps), disp:{hr:dispHR, pr:dispPR}, nibp:nibp.last, nibpBusy: nibp.state!=='idle', nibpAuto:nibp.auto,
+      alarms: alarms.slice(0,6).map(a=>({l:a.l,m:a.m})), pacer:{on:pacer.on,rate:pacer.rate,ma:pacer.ma,mode:pacer.mode,capture:pacer.capture},
+      defib:{state:defib.state, energy:defib.energy, sync:defib.sync}, evn: events.length, started: sim.started, el: sim.started ? Date.now()-sim.startWall : 0, lead: LEADS[sim.lead], view12};
+  }
+  function sendStatus(){ if (!ch) return; const t = now(); if (t - lastStatusSent < 150) return; lastStatusSent = t; ch.send(status()); }
+  function sendLog(from){ for (let i = from; i < events.length; i += 12) ch.send({t:'log', from:i, items: events.slice(i, i+12)}); }
+  function onMsg(m){
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello'){ lastStatusSent = 0; sendStatus(); sendLog(clamp(+m.have||0, 0, events.length)); return; }
+    if (m.t === 'logreq'){ sendLog(clamp(+m.from||0, 0, events.length)); return; }
+    if (m.t !== 'cmd' || typeof m.id !== 'string') return;
+    if (seen.includes(m.id)){ lastStatusSent = 0; sendStatus(); return; }
+    seen.push(m.id); if (seen.length > 60) seen.shift();
+    applyCmd(m);
+    lastStatusSent = 0; sendStatus();
+  }
+  function applyCmd(c){
+    const ramp = clamp(+c.ramp || 0, 0, 900);
+    if (c.op === 'apply'){
+      const s = c.set || {}; const parts = [];
+      const hrGiven = s.vit && s.vit.hr != null;
+      if (s.vit && typeof s.vit === 'object'){ for (const k of Object.keys(s.vit)) if (VLAB[k]){ setTarget(k, s.vit[k], ramp); parts.push(`${VLAB[k]} ${s.vit[k]}`); } }
+      if (s.rhythm && RH[s.rhythm] && s.rhythm !== sim.rhythm){ setRhythm(s.rhythm, hrGiven); parts.unshift('จังหวะ → '+RH[s.rhythm].name); }
+      if (s.morph && MO[s.morph] && s.morph !== sim.morph){ sim.morph = s.morph; computeMorph(); parts.push('ECG → '+MO[s.morph].name); }
+      if (typeof s.cpr === 'boolean' && s.cpr !== sim.cpr){ sim.cpr = s.cpr; parts.push(s.cpr ? 'เริ่ม CPR' : 'หยุด CPR'); }
+      if (s.conn && typeof s.conn === 'object'){ for (const k of ['ecg','spo2','co2']) if (typeof s.conn[k]==='boolean' && s.conn[k] !== sim.conn[k]){ sim.conn[k] = s.conn[k]; parts.push({ecg:'สาย ECG',spo2:'SpO₂ probe',co2:'สาย CO₂'}[k] + (s.conn[k] ? ' ต่อกลับ' : ' หลุด')); } }
+      if (s.paceThr != null){ sim.paceThr = clamp(+s.paceThr, 10, 200); parts.push(`Capture threshold ${sim.paceThr} mA`); }
+      if (s.vit && s.vit.sys != null) resched();
+      updCapture(); updPacer();
+      if (parts.length) log('instructor', (c.label ? c.label + ' — ' : '') + parts.join(', ') + (ramp && s.vit ? ` (ค่อยๆ เปลี่ยนใน ${ramp} วิ)` : ''));
+    } else if (c.op === 'nibp'){ startNibp('instructor'); }
+    else if (c.op === 'nibpNow'){ instantNibp(); log('instructor', 'แสดงค่า NIBP ทันที: ' + (nibp.last.fail ? 'วัดไม่ได้' : `${nibp.last.sys}/${nibp.last.dia}`)); }
+    else if (c.op === 'note' && typeof c.text === 'string'){ log('instructor', '📝 ' + c.text.slice(0, 200)); }
+  }
+
+  /* ---------------- main loop */
+  let lastFrame = now(), lastSlow = 0;
+  function frame(){
+    const t = now(); const dt = t - lastFrame; lastFrame = t;
+    updRamps(t);
+    schedule(t + 1200);
+    nibpTick(dt);
+    defibTick();
+    for (const tr of allTr()) tr.draw(t);
+    // beep + heart on each QRS (ECG) or pleth pulse
+    for (let i = lb(lastBeepT); i < EV.length; i++){ const e = EV[i]; if (e.t > t) break; if (e.t <= lastBeepT) continue;
+      if (e.k==='Q' && (sim.conn.ecg ? !R().chaos : (e.perf && sim.conn.spo2))){ if (sim.started) beep(); lastHeart = t; } }
+    lastBeepT = t;
+    $('#heart').classList.toggle('on', t - lastHeart < 140);
+    if (t - lastSlow > 400){
+      lastSlow = t; updNums(); evalAlarms(); prune(); sendStatus();
+      if (nibp.auto && nibp.state==='idle' && Date.now() >= nibp.nextAuto){ nibp.nextAuto = Date.now() + nibp.auto*60000; startNibp(); }
+    }
+    requestAnimationFrame(frame);
+  }
+  setInterval(()=>{ lastStatusSent = 0; sendStatus(); }, 1500);
+  S.t = now() + 200; updPacer(); updDefib();
+  requestAnimationFrame(frame);
+  showStart(false);
+  openChannel(code, 'monitor', onMsg, ()=>{}).then(c => { ch = c; sendStatus(); });
+}
+
+/* =====================================================================
+   REMOTE (instructor phone)
+   ===================================================================== */
+function startRemote(code){
+  document.body.classList.add('remote');
+  $('#remote').hidden = false;
+  const W = $('#rwrap');
+  const st = {code, conn:false, lastSt:0, s:null, events:[], pending:{}, mode:'instant', ramp:0, tab:'presets', staged:null, seenLog:0, unread:0, flash:null, note:''};
+  let ch = null;
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  function send(cmd){
+    cmd.t = 'cmd'; cmd.id = uid();
+    st.pending[cmd.id] = {cmd, tries:1, at:Date.now()};
+    ch && ch.send(cmd);
+  }
+  setInterval(()=>{ const t = Date.now(); for (const id in st.pending){ const p = st.pending[id]; if (t - p.at > 1300){ if (p.tries >= 6){ delete st.pending[id]; toast('ส่งคำสั่งไม่สำเร็จ ตรวจการเชื่อมต่อ'); continue; } p.tries++; p.at = t; ch && ch.send(p.cmd); } } renderHead(); }, 700);
+  setInterval(()=>{ if (ch && (Date.now() - st.lastSt > 4000)) ch.send({t:'hello', have: st.events.length}); }, 2500);
+
+  function onMsg(m){
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'st'){
+      st.s = m; st.lastSt = Date.now();
+      if (Array.isArray(m.ack)) m.ack.forEach(id => delete st.pending[id]);
+      if (m.evn > st.events.length && !st.reqLog){ st.reqLog = true; ch.send({t:'logreq', from: st.events.length}); setTimeout(()=>st.reqLog=false, 2000); }
+      if (m.evn < st.events.length){ st.events = []; }
+      renderHead(); if (st.tab !== 'log') renderBodySoft();
+    } else if (m.t === 'ev' && m.e){ addEv(m.e); }
+    else if (m.t === 'log' && Array.isArray(m.items)){ m.items.forEach(addEv); }
+    else if (m.t === 'shock'){ /* handled via ev */ }
+  }
+  function addEv(e){
+    if (!e || typeof e.i !== 'number' || st.events[e.i]) return;
+    st.events[e.i] = {i:e.i, ts:+e.ts, el:+e.el, src:String(e.src), text:String(e.text)};
+    if (e.src === 'student' && Date.now() - e.ts < 15000){ st.flash = {text:String(e.text), at:Date.now()}; if (navigator.vibrate) try{navigator.vibrate(60);}catch(x){} }
+    if (st.tab !== 'log' && e.src === 'student') st.unread++;
+    renderHead(); if (st.tab === 'log') renderBody(); renderNav();
+  }
+
+  // ---------- layout
+  W.innerHTML = `<div class="rhead" id="rhead"></div><div id="rbody"></div>`;
+  const nav = document.createElement('nav'); nav.className = 'nav'; document.body.appendChild(nav);
+  const sbar = document.createElement('div'); sbar.className = 'stagebar'; sbar.hidden = true; document.body.appendChild(sbar);
+  const TABS = [['presets','🎬','สถานการณ์'],['vitals','📈','ค่า Vital'],['rhythm','🫀','จังหวะ'],['morph','📄','12-Lead'],['devices','🧰','อุปกรณ์'],['log','📝','บันทึก']];
+  function renderNav(){
+    nav.innerHTML = `<div>${TABS.map(([k,i,l])=>`<button data-tab="${k}" class="${st.tab===k?'on':''}"><i>${i}</i>${l}${k==='log'&&st.unread?`<span class="badge">${st.unread}</span>`:''}</button>`).join('')}</div>`;
+  }
+  nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; st.tab = b.dataset.tab; if (st.tab==='log') st.unread = 0; renderNav(); renderBody(); window.scrollTo(0,0); });
+
+  function renderHead(){
+    const s = st.s; const h = $('#rhead'); if (!h) return;
+    const live = ch && s && Date.now() - st.lastSt < 5000;
+    const pend = Object.keys(st.pending).length;
+    let html = `<div class="rbar"><span class="dot ${live?'on':''}"></span><span>${live ? 'เชื่อมต่อจอ Monitor แล้ว' : ch ? 'กำลังเชื่อมต่อ…' : 'กำลังเปิดช่องสื่อสาร…'}</span><span style="margin-left:auto">ห้อง <b>${esc(code)}</b></span>${s&&s.started?`<span class="num">⏱ ${mmss(s.el + (Date.now()-st.lastSt))}</span>`:''}${pend?`<span class="c">ส่ง… ${pend}</span>`:''}</div>`;
+    if (s){
+      const v = s.vit, tg = s.tgt, rmp = new Set(s.ramping||[]);
+      const arrow = k => rmp.has(k) ? `<em>→${k==='temp'?tg[k].toFixed(1):tg[k]}</em>` : '';
+      const bp = s.nibp ? (s.nibp.fail ? 'วัดไม่ได้' : `${s.nibp.sys}/${s.nibp.dia}`) : '—';
+      html += `<div class="mirror"><div class="mgrid">
+        <div class="mv hr"><small>HR (จอ) · ตั้ง ${Math.round(v.hr)}</small><b>${s.disp.hr==null?'---':s.disp.hr}${arrow('hr')}</b></div>
+        <div class="mv sp"><small>SpO₂</small><b>${s.conn.spo2?Math.round(v.spo2):'---'}${arrow('spo2')}</b></div>
+        <div class="mv bp"><small>BP ตั้ง · NIBP ${esc(bp)}${s.nibpBusy?' (วัดอยู่)':''}</small><b>${Math.round(v.sys)}/${Math.round(v.dia)}${rmp.has('sys')||rmp.has('dia')?`<em>→${tg.sys}/${tg.dia}</em>`:''}</b></div>
+        <div class="mv co"><small>EtCO₂</small><b>${s.conn.co2?Math.round(v.etco2):'---'}${arrow('etco2')}</b></div>
+        <div class="mv rr"><small>RR</small><b>${Math.round(v.rr)}${arrow('rr')}</b></div>
+        <div class="mv te"><small>Temp</small><b>${v.temp.toFixed(1)}${arrow('temp')}</b></div></div>
+        <div class="mline"><span>จังหวะ <b>${esc(RH[s.rhythm]?RH[s.rhythm].name:s.rhythm)}</b></span><span>ECG <b>${esc(MO[s.morph]?MO[s.morph].name:s.morph)}</b></span><span>Lead <b>${esc(s.lead)}</b>${s.view12?' · 12-Lead':''}</span></div>
+        <div class="chips">${s.cpr?'<span class="c red">CPR</span>':''}${!s.conn.ecg?'<span class="c tech">ECG หลุด</span>':''}${!s.conn.spo2?'<span class="c tech">SpO₂ หลุด</span>':''}${!s.conn.co2?'<span class="c tech">CO₂ หลุด</span>':''}
+        ${s.pacer.on?`<span class="c on">Pacer ${s.pacer.rate}/${s.pacer.ma}mA ${s.pacer.capture?'✓capture':'✗'}</span>`:''}${s.defib.state!=='idle'?`<span class="c yel">Defib ${esc(s.defib.state)} ${s.defib.energy}J${s.defib.sync?' SYNC':''}</span>`:''}
+        ${(s.alarms||[]).map(a=>`<span class="c ${a.l==='red'?'red':a.l==='yel'?'yel':'tech'}">${esc(a.m)}</span>`).join('')}</div></div>`;
+    } else if (!ch || !live) {
+      html += `<div class="mirror"><div class="muted">รอข้อมูลจากจอ Monitor… ตรวจว่าเปิดจอ Monitor ไว้ และรหัสห้องตรงกัน</div></div>`;
+    }
+    if (st.flash && Date.now() - st.flash.at < 6000) html += `<div class="stu">👩‍⚕️ ผู้เรียน: ${esc(st.flash.text)}</div>`;
+    h.innerHTML = html;
+  }
+
+  // ---------- staging helpers
+  function stagedEmpty(){ const g = st.staged; return !g || (!g.rhythm && !g.morph && !Object.keys(g.vit||{}).length && g.cpr==null && !g.conn); }
+  function commit(setObj, label){
+    if (st.mode === 'instant'){ send({op:'apply', set:setObj, ramp: st.ramp, label}); toast('ส่งแล้ว' + (st.ramp && setObj.vit ? ` · ค่อยๆ เปลี่ยนใน ${st.ramp} วิ` : '')); }
+    else {
+      st.staged = st.staged || {vit:{}};
+      if (setObj.vit) Object.assign(st.staged.vit, setObj.vit);
+      for (const k of ['rhythm','morph','cpr']) if (setObj[k] != null) st.staged[k] = setObj[k];
+      if (setObj.conn) st.staged.conn = Object.assign(st.staged.conn||{}, setObj.conn);
+      if (label) st.staged.label = label;
+      renderStage();
+    }
+    renderBody();
+  }
+  function renderStage(){
+    if (stagedEmpty()){ sbar.hidden = true; return; }
+    const g = st.staged; const parts = [];
+    if (g.label) parts.push(g.label);
+    if (g.rhythm) parts.push(RH[g.rhythm].name);
+    if (g.morph) parts.push(MO[g.morph].name);
+    for (const k in g.vit) parts.push(`${VLAB[k]} ${g.vit[k]}`);
+    if (g.cpr != null) parts.push(g.cpr ? 'CPR' : 'หยุด CPR');
+    sbar.hidden = false;
+    sbar.innerHTML = `<div><p>เตรียมไว้: ${esc(parts.join(' · '))}</p><button class="btn" data-sx>ล้าง</button><button class="btn pri" data-sgo>ส่งพร้อมกัน</button></div>`;
+  }
+  sbar.addEventListener('click', e => {
+    if (e.target.closest('[data-sx]')){ st.staged = null; renderStage(); renderBody(); }
+    if (e.target.closest('[data-sgo]')){ const g = st.staged; const set = {}; if (g.rhythm) set.rhythm = g.rhythm; if (g.morph) set.morph = g.morph; if (Object.keys(g.vit).length) set.vit = g.vit; if (g.cpr != null) set.cpr = g.cpr; if (g.conn) set.conn = g.conn; send({op:'apply', set, ramp: st.ramp, label: g.label}); st.staged = null; renderStage(); renderBody(); toast('ส่งพร้อมกันแล้ว'); }
+  });
+
+  const modeBar = () => `<div class="sendbar"><div class="row"><span>การส่ง</span><button class="pill ${st.mode==='instant'?'on':''}" data-mode="instant">ส่งทันที</button><button class="pill ${st.mode==='staged'?'on':''}" data-mode="staged">เตรียมค่า แล้วกดส่ง</button></div>
+    <div class="row"><span>ค่อยๆ เปลี่ยน</span>${[0,10,30,60,120,300].map(s=>`<button class="pill ${st.ramp===s?'on':''}" data-ramp="${s}">${s===0?'ทันที':s<60?s+' วิ':(s/60)+' นาที'}</button>`).join('')}</div></div>`;
+
+  function cur(k){ const g = st.staged; if (g && g.vit && g.vit[k] != null) return g.vit[k]; if (st.local && st.local[k] != null && Date.now() - st.local._t < 2500) return st.local[k]; return st.s ? st.s.tgt[k] : VITF.find(v=>v.k===k).min; }
+
+  function renderBody(){
+    const B = $('#rbody'); const s = st.s;
+    let h = '';
+    if (st.tab === 'presets'){
+      h += modeBar() + `<div class="sec"><h3>สถานการณ์สำเร็จรูป (${PRESETS.length})</h3><div class="grid2">${PRESETS.map(p=>{ const v = p.set.vit||{}; const line = [v.hr!=null?`HR ${v.hr}`:'', v.sys!=null?`BP ${v.sys}/${v.dia}`:'', v.spo2!=null?`SpO₂ ${v.spo2}`:'', p.set.rhythm?RH[p.set.rhythm].name:'', p.set.morph&&p.set.morph!=='normal'?MO[p.set.morph].name:''].filter(Boolean).join(' · ');
+        return `<button class="card" data-preset="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.en)}</small><small>${esc(line)}</small></button>`; }).join('')}</div></div>`;
+    } else if (st.tab === 'vitals'){
+      h += modeBar() + `<div class="sec">${VITF.map(f=>{ const v = cur(f.k); const stg = st.staged && st.staged.vit && st.staged.vit[f.k] != null;
+        return `<div class="vrow" data-vk="${f.k}"><div class="vl">${f.label}<small>${f.unit}</small></div><div class="vv ${stg?'stg':''}" data-vv>${f.k==='temp'?(+v).toFixed(1):Math.round(v)}</div><div class="pm"><button data-d="-1" aria-label="ลด">−</button><button data-d="1" aria-label="เพิ่ม">+</button></div><input type="range" min="${f.min}" max="${f.max}" step="${f.step}" value="${v}" aria-label="${f.label}"></div>`; }).join('')}</div>`;
+    } else if (st.tab === 'rhythm'){
+      const groups = [...new Set(RHYTHMS.map(r=>r.grp))];
+      h += modeBar() + groups.map(g=>`<div class="sec"><h3>${esc(g)}</h3><div class="rb">${RHYTHMS.filter(r=>r.grp===g).map(r=>`<button data-rh="${r.id}" class="${s&&s.rhythm===r.id?'on':''} ${st.staged&&st.staged.rhythm===r.id?'stg':''}">${esc(r.name)}<small>${esc(r.th)}${r.def?` · ~${r.def}/min`:''}</small></button>`).join('')}</div></div>`).join('') + `<p class="muted">เลือกจังหวะแล้ว HR จะปรับเข้าช่วงที่เหมาะสมให้อัตโนมัติ ปรับ HR ต่อได้ที่แท็บค่า Vital</p>`;
+    } else if (st.tab === 'morph'){
+      const groups = [...new Set(MORPHS.map(r=>r.grp))];
+      h += modeBar() + groups.map(g=>`<div class="sec"><h3>${esc(g)}</h3><div class="rb">${MORPHS.filter(r=>r.grp===g).map(r=>`<button data-mo="${r.id}" class="${s&&s.morph===r.id?'on':''} ${st.staged&&st.staged.morph===r.id?'stg':''}">${esc(r.name)}<small>${esc(r.th)}</small></button>`).join('')}</div></div>`).join('') + `<p class="muted">ลักษณะคลื่นใช้กับ beat ปกติทุกจังหวะ ผู้เรียนดูได้ที่ปุ่ม 12-Lead บนจอ Monitor</p>`;
+    } else if (st.tab === 'devices'){
+      const c = s ? s.conn : {ecg:true,spo2:true,co2:true};
+      const sw = (key, on, title, sub, warn) => `<div class="tg"><div><b>${title}</b><small>${sub}</small></div><button class="sw ${warn?'warn':''} ${on?'on':''}" data-sw="${key}" aria-pressed="${on}" aria-label="${title}"></button></div>`;
+      h += `<div class="sec"><h3>CPR และการถอดสาย</h3>
+        ${sw('cpr', s&&s.cpr, 'จำลอง CPR', 'คลื่นรบกวนจากการกดหน้าอก + pleth จากการกด', true)}
+        ${sw('ecg', c.ecg, 'สาย ECG ต่ออยู่', 'ปิด = ECG LEADS OFF')}
+        ${sw('spo2', c.spo2, 'SpO₂ probe ต่ออยู่', 'ปิด = SpO₂ PROBE OFF')}
+        ${sw('co2', c.co2, 'สาย CO₂ ต่ออยู่', 'ปิด = CO₂ LINE OFF')}</div>
+        <div class="sec"><h3>NIBP</h3><div class="grid2"><button class="card" data-op="nibp"><b>สั่งวัด NIBP บนจอ</b><small>ใช้เวลาวัดเหมือนเครื่องจริง ~20 วิ</small></button><button class="card" data-op="nibpNow"><b>แสดงค่า BP ทันที</b><small>ข้ามการวัด ใช้ค่าที่ตั้งไว้</small></button></div></div>
+        <div class="sec"><h3>Pacing</h3><div class="vrow" data-thr><div class="vl">Capture<small>threshold (mA)</small></div><div class="vv" data-vv>${s?s.paceThr:70}</div><div class="pm"><button data-td="-5">−</button><button data-td="5">+</button></div></div><p class="muted">ผู้เรียนต้องเพิ่ม mA ถึงค่านี้จึงจะ capture เมื่อ capture แล้วจะได้ชีพจรถ้า Systolic ≥ 40</p></div>
+        <div class="sec"><h3>บันทึกโน้ตลง log</h3><form class="codein" data-noteform><input data-note placeholder="เช่น ให้ Adrenaline 1 mg" style="font-size:16px;letter-spacing:0;text-align:left;font-family:var(--fui)"><button class="btn pri" type="submit">บันทึก</button></form></div>`;
+    } else if (st.tab === 'log'){
+      const list = st.events.filter(Boolean).slice().reverse();
+      h += `<div class="sec"><div style="display:flex;gap:8px;align-items:center"><h3 style="flex:1;margin:0">บันทึกเหตุการณ์ (${list.length})</h3><button class="btn pri" data-copy>คัดลอกทั้งหมด</button></div>
+        <div class="log">${list.length ? list.map(e=>`<div class="le ${esc(e.src)}"><time>${hms(new Date(e.ts))}<br><small>+${mmss(e.el)}</small></time><div><span class="who">${e.src==='student'?'ผู้เรียน':e.src==='instructor'?'ผู้สอน':'ระบบ'}</span>${esc(e.text)}</div></div>`).join('') : '<p class="muted">ยังไม่มีเหตุการณ์ ทุกการกดของผู้เรียนบนจอ Monitor จะขึ้นที่นี่พร้อมเวลา</p>'}</div>
+        <textarea data-copybox readonly hidden style="width:100%;height:160px;background:#000;border:1px solid var(--line);border-radius:10px;color:var(--fg)"></textarea></div>`;
+    }
+    B.innerHTML = h;
+  }
+  let softT = 0;
+  function renderBodySoft(){ // avoid re-rendering while the user drags a slider
+    if (document.activeElement && document.activeElement.type === 'range') return;
+    if (Date.now() - softT < 1000) return; softT = Date.now();
+    if (st.tab === 'rhythm' || st.tab === 'morph' || st.tab === 'devices' || (st.tab==='vitals')) { const y = window.scrollY; renderBody(); window.scrollTo(0, y); }
+  }
+  function logText(){
+    const list = st.events.filter(Boolean);
+    const d0 = list.length ? new Date(list[0].ts) : new Date();
+    return `Patient Monitor Simulator — บันทึกเหตุการณ์\nห้อง ${code} · ${d0.toLocaleDateString('th-TH')}\n\n` + list.map(e=>`${hms(new Date(e.ts))} (+${mmss(e.el)}) [${e.src==='student'?'ผู้เรียน':e.src==='instructor'?'ผู้สอน':'ระบบ'}] ${e.text}`).join('\n');
+  }
+
+  // ---------- interactions
+  const B = $('#rbody');
+  B.addEventListener('click', e => {
+    const t = e.target;
+    const md = t.closest('[data-mode]'); if (md){ st.mode = md.dataset.mode; if (st.mode==='instant'){ st.staged=null; renderStage(); } renderBody(); return; }
+    const rp = t.closest('[data-ramp]'); if (rp){ st.ramp = +rp.dataset.ramp; renderBody(); return; }
+    const pr = t.closest('[data-preset]'); if (pr){ const p = PRESETS.find(x=>x.id===pr.dataset.preset); commit(JSON.parse(JSON.stringify(Object.assign({conn:{ecg:true,spo2:true,co2:true}}, p.set))), 'Preset: '+p.name); return; }
+    const rh = t.closest('[data-rh]'); if (rh){ commit({rhythm: rh.dataset.rh}); return; }
+    const mo = t.closest('[data-mo]'); if (mo){ commit({morph: mo.dataset.mo}); return; }
+    const pm = t.closest('.vrow[data-vk] [data-d]'); if (pm){ const row = pm.closest('.vrow'); const k = row.dataset.vk; const f = VITF.find(x=>x.k===k); let v = clamp(+(+cur(k) + f.big*(+pm.dataset.d)).toFixed(1), f.min, f.max); setLocal(k, v, row); return; }
+    const sw = t.closest('[data-sw]'); if (sw){ const k = sw.dataset.sw; const on = !sw.classList.contains('on'); sw.classList.toggle('on', on);
+      if (k === 'cpr') send({op:'apply', set:{cpr:on}}); else send({op:'apply', set:{conn:{[k]:on}}}); return; }
+    const op = t.closest('[data-op]'); if (op){ send({op: op.dataset.op}); toast('ส่งคำสั่งแล้ว'); return; }
+    const td = t.closest('[data-td]'); if (td){ const v = clamp((st.s?st.s.paceThr:70) + (+td.dataset.td), 10, 200); send({op:'apply', set:{paceThr:v}}); td.closest('.vrow').querySelector('[data-vv]').textContent = v; if (st.s) st.s.paceThr = v; return; }
+    if (t.closest('[data-copy]')){ const txt = logText(); const box = B.querySelector('[data-copybox]');
+      const fall = () => { box.hidden = false; box.value = txt; box.focus(); box.select(); toast('เลือกข้อความแล้ว กดคัดลอกได้เลย'); };
+      try { navigator.clipboard.writeText(txt).then(()=>toast('คัดลอกแล้ว'), fall); } catch(err){ fall(); } return; }
+  });
+  B.addEventListener('submit', e => { const f = e.target.closest('[data-noteform]'); if (!f) return; e.preventDefault(); const i = f.querySelector('[data-note]'); const v = i.value.trim(); if (v){ send({op:'note', text:v}); i.value=''; toast('บันทึกแล้ว'); } });
+  let commitTimers = {};
+  function setLocal(k, v, row){
+    row.querySelector('[data-vv]').textContent = k==='temp' ? (+v).toFixed(1) : Math.round(v);
+    row.querySelector('input[type=range]').value = v;
+    st.local = Object.assign(st.local||{}, {[k]:v, _t:Date.now()});
+    clearTimeout(commitTimers[k]);
+    commitTimers[k] = setTimeout(()=>commit({vit:{[k]:v}}), st.mode==='instant' ? 550 : 0);
+  }
+  B.addEventListener('input', e => { const r = e.target; if (r.type !== 'range') return; const row = r.closest('.vrow[data-vk]'); if (!row) return; row.querySelector('[data-vv]').textContent = row.dataset.vk==='temp' ? (+r.value).toFixed(1) : r.value; });
+  B.addEventListener('change', e => { const r = e.target; if (r.type !== 'range') return; const row = r.closest('.vrow[data-vk]'); if (!row) return; setLocal(row.dataset.vk, +r.value, row); });
+
+  renderNav(); renderHead(); renderBody();
+  openChannel(code, 'remote', onMsg, ()=>{ renderHead(); }).then(c => { ch = c; ch.send({t:'hello', have:0}); renderHead(); });
+  setInterval(()=>{ if (st.flash && Date.now() - st.flash.at > 6000){ st.flash = null; } }, 1000);
+}
+
+route();
+})();
+</script>
+</body></html>
